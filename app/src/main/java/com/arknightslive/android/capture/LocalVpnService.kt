@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -13,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import com.arknightslive.android.model.GamePackages
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.Inet4Address
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -70,7 +72,14 @@ class LocalVpnService : VpnService() {
             .setMtu(1500)
             .addAddress("10.88.0.2", 32)
             .addRoute("0.0.0.0", 0)
-            .addDnsServer("223.5.5.5")
+
+        val sysDns = resolveActiveIpv4Dns()
+        if (sysDns.isNotEmpty()) {
+            sysDns.forEach { builder.addDnsServer(it) }
+        } else {
+            builder.addDnsServer("223.5.5.5")
+            builder.addDnsServer("119.29.29.29")
+        }
 
         var addedCount = 0
         for (pkg in GamePackages.ALL) {
@@ -126,6 +135,15 @@ class LocalVpnService : VpnService() {
             isDaemon = true
             start()
         }
+    }
+
+    private fun resolveActiveIpv4Dns(): List<String> {
+        return runCatching {
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+            val net = cm.activeNetwork ?: return emptyList()
+            val lp = cm.getLinkProperties(net) ?: return emptyList()
+            lp.dnsServers.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }.distinct().take(2)
+        }.getOrDefault(emptyList())
     }
 
     private fun stopCapture() {

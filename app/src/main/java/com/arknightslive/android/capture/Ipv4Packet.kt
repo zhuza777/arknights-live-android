@@ -80,9 +80,11 @@ data class Ipv4Packet(
             ackNum: Long,
             flags: Int,
             windowSize: Int,
-            payload: ByteArray
+            payload: ByteArray,
+            mssOption: Int? = null
         ): ByteArray {
-            val totalLen = 20 + 20 + payload.size
+            val tcpHeaderLen = if (mssOption != null) 24 else 20
+            val totalLen = 20 + tcpHeaderLen + payload.size
             val buf = ByteBuffer.allocate(totalLen)
 
             // IPv4 Header
@@ -102,11 +104,16 @@ data class Ipv4Packet(
             buf.putShort(dstPort.toShort())
             buf.putInt(seqNum.toInt())
             buf.putInt(ackNum.toInt())
-            buf.put(0x50.toByte()) // data offset = 5 (20 bytes)
+            buf.put(((tcpHeaderLen / 4) shl 4).toByte())
             buf.put((flags and 0x3F).toByte())
             buf.putShort(windowSize.toShort())
             buf.putShort(0) // TCP checksum placeholder
             buf.putShort(0) // urgent ptr
+            if (mssOption != null) {
+                buf.put(2.toByte()) // Kind = MSS
+                buf.put(4.toByte()) // Length = 4
+                buf.putShort(mssOption.toShort())
+            }
             buf.put(payload)
 
             val arr = buf.array()
@@ -114,7 +121,7 @@ data class Ipv4Packet(
             arr[10] = ((ipSum ushr 8) and 0xFF).toByte()
             arr[11] = (ipSum and 0xFF).toByte()
 
-            val tcpSum = transportChecksum(srcIp, dstIp, PROTO_TCP, arr, 20, 20 + payload.size)
+            val tcpSum = transportChecksum(srcIp, dstIp, PROTO_TCP, arr, 20, tcpHeaderLen + payload.size)
             arr[36] = ((tcpSum ushr 8) and 0xFF).toByte()
             arr[37] = (tcpSum and 0xFF).toByte()
             return arr

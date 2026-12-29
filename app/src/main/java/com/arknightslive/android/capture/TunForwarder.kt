@@ -13,14 +13,16 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Userspace IPv4 TCP/UDP transparent forwarder over Android VpnService.protect().
- * Uses per-session ordered uplink queues and TCP stream reassembly so HTTPS/TLS auth
- * and Arknights TCP 6000-6009 / 6100-6109 connections never suffer packet reordering.
+ * Features per-session ordered uplink reassembly, downstream sliding-window flow control,
+ * fast/RTO retransmission, MSS=1360 negotiation, and duplicate-SYN protection so HTTPS auth
+ * and large game asset downloads work reliably across all Android OEMs and mobile networks.
  */
 class TunForwarder(
     private val vpn: VpnService,
@@ -29,11 +31,26 @@ class TunForwarder(
 ) {
     private val running = AtomicBoolean(true)
     private val pool: ExecutorService = Executors.newCachedThreadPool()
+    private val rtoScheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val writeLock = Any()
     private val tcpSessions = ConcurrentHashMap<String, TcpSession>()
     private val udpSockets = ConcurrentHashMap<String, DatagramSocket>()
-
     private val frameCounter = AtomicLong(0)
+
+    init {
+        rtoScheduler.scheduleWithFixedDelay(
+            {
+                if (!running.get()) return@scheduleWithFixedDelay
+                val now = System.currentTimeMillis()
+                for (session in tcpSessions.values) {
+                    session.retransmitExpired(now)
+                }
+            },
+            350L,
+            350L,
+            TimeUnit.MILLISECONDS
+        )
+    }
 
     private inner class TcpSession(
         val key: String,
@@ -41,17 +58,36 @@ class TunForwarder(
         val clientPort: Int,
         val serverIp: ByteArray,
         val serverPort: Int,
-        initialClientSeq: Long
+        val initialClientSeq: Long
     ) {
         val tracked = GamePackages.isTrackedPort(serverPort)
         val c2sSlicer = if (tracked) FrameSlicer("c2s", serverPort) else null
         val s2cSlicer = if (tracked) FrameSlicer("s2c", serverPort) else null
         val assembler = TcpStreamAssembler((initialClientSeq + 1L) and 0xFFFFFFFFL)
-        val serverSeq = AtomicLong(100_000L + (System.nanoTime() and 0xFFFF))
+        val initialServerSeq = (100_000L + (System.nanoTime() and 0xFFFFFF)) and 0xFFFFFFFFL
+        val sendWindow = TcpSendWindow((initialServerSeq + 1L) and 0xFFFFFFFFL, maxWindowBytes = 32 * 1024)
+        val windowLock = Object()
         val uplinkQueue = LinkedBlockingQueue<ByteArray>()
+        @Volatile var synAckSent = false
         @Volatile var clientFinReceived = false
         @Volatile var socket: Socket? = null
         val closed = AtomicBoolean(false)
+
+        fun sendSynAck() {
+            val synAck = Ipv4Packet.buildTcpPacket(
+                srcIp = serverIp,
+                dstIp = clientIp,
+                srcPort = serverPort,
+                dstPort = clientPort,
+                seqNum = initialServerSeq,
+                ackNum = assembler.expectedSeq,
+                flags = Ipv4Packet.TCP_SYN or Ipv4Packet.TCP_ACK,
+                windowSize = 65535,
+                payload = ByteArray(0),
+                mssOption = 1360
+            )
+            writeTun(synAck)
+        }
 
         fun start() {
             pool.execute {
@@ -59,30 +95,20 @@ class TunForwarder(
                     val s = Socket()
                     vpn.protect(s)
                     s.tcpNoDelay = true
-                    s.connect(InetSocketAddress(InetAddress.getByAddress(serverIp), serverPort), 10_000)
+                    s.connect(InetSocketAddress(InetAddress.getByAddress(serverIp), serverPort), 12_000)
+                    s.soTimeout = 0
                     socket = s
                     if (tracked) {
                         Log.i(TAG, "Connected tracked game flow: $key")
                     }
 
-                    // Send SYN-ACK back to game client
-                    val synAck = Ipv4Packet.buildTcpPacket(
-                        srcIp = serverIp,
-                        dstIp = clientIp,
-                        srcPort = serverPort,
-                        dstPort = clientPort,
-                        seqNum = serverSeq.getAndIncrement() and 0xFFFFFFFFL,
-                        ackNum = assembler.expectedSeq,
-                        flags = Ipv4Packet.TCP_SYN or Ipv4Packet.TCP_ACK,
-                        windowSize = 65535,
-                        payload = ByteArray(0)
-                    )
-                    writeTun(synAck)
+                    synAckSent = true
+                    sendSynAck()
 
-                    // Single dedicated ordered uplink writer thread for this session
+                    // Dedicated ordered uplink writer thread for this session
                     pool.execute { runUplinkWriter(s) }
 
-                    // Downstream reader: server -> game client
+                    // Downstream reader: server -> game client with sliding window backpressure
                     val input = s.getInputStream()
                     val buf = ByteArray(16384)
                     while (running.get() && !closed.get()) {
@@ -102,32 +128,25 @@ class TunForwarder(
                         var off = 0
                         while (off < chunk.size && running.get() && !closed.get()) {
                             val segLen = minOf(1360, chunk.size - off)
+                            waitForSendWindow(segLen)
+                            if (!running.get() || closed.get()) break
                             val seg = chunk.copyOfRange(off, off + segLen)
-                            val seq = serverSeq.getAndAdd(segLen.toLong()) and 0xFFFFFFFFL
-                            val pkt = Ipv4Packet.buildTcpPacket(
-                                srcIp = serverIp,
-                                dstIp = clientIp,
-                                srcPort = serverPort,
-                                dstPort = clientPort,
-                                seqNum = seq,
-                                ackNum = assembler.expectedSeq,
-                                flags = Ipv4Packet.TCP_ACK or Ipv4Packet.TCP_PSH,
-                                windowSize = 65535,
-                                payload = seg
-                            )
-                            writeTun(pkt)
+                            val seq = sendWindow.recordSent(seg, System.currentTimeMillis())
+                            sendDataSegment(seq, seg)
                             off += segLen
                         }
                     }
 
-                    // Send FIN-ACK on remote close
+                    // Drain unacked segments briefly before sending FIN
+                    waitForDrain(1500L)
                     if (!closed.get()) {
+                        val finSeq = sendWindow.advanceSeq(1L)
                         val fin = Ipv4Packet.buildTcpPacket(
                             srcIp = serverIp,
                             dstIp = clientIp,
                             srcPort = serverPort,
                             dstPort = clientPort,
-                            seqNum = serverSeq.getAndIncrement() and 0xFFFFFFFFL,
+                            seqNum = finSeq,
                             ackNum = assembler.expectedSeq,
                             flags = Ipv4Packet.TCP_FIN or Ipv4Packet.TCP_ACK,
                             windowSize = 65535,
@@ -141,6 +160,50 @@ class TunForwarder(
                 } finally {
                     close()
                 }
+            }
+        }
+
+        private fun waitForSendWindow(segLen: Int) {
+            synchronized(windowLock) {
+                var waited = 0L
+                while (running.get() && !closed.get() && !sendWindow.canSend(segLen) && waited < 4000L) {
+                    runCatching { windowLock.wait(200L) }
+                    waited += 200L
+                }
+            }
+        }
+
+        private fun waitForDrain(maxWaitMs: Long) {
+            synchronized(windowLock) {
+                val end = System.currentTimeMillis() + maxWaitMs
+                while (running.get() && !closed.get() && sendWindow.inFlightBytes() > 0) {
+                    val left = end - System.currentTimeMillis()
+                    if (left <= 0L) break
+                    runCatching { windowLock.wait(minOf(left, 200L)) }
+                }
+            }
+        }
+
+        private fun sendDataSegment(seq: Long, seg: ByteArray) {
+            val pkt = Ipv4Packet.buildTcpPacket(
+                srcIp = serverIp,
+                dstIp = clientIp,
+                srcPort = serverPort,
+                dstPort = clientPort,
+                seqNum = seq,
+                ackNum = assembler.expectedSeq,
+                flags = Ipv4Packet.TCP_ACK or Ipv4Packet.TCP_PSH,
+                windowSize = 65535,
+                payload = seg
+            )
+            writeTun(pkt)
+        }
+
+        fun retransmitExpired(nowMs: Long) {
+            if (closed.get() || !synAckSent) return
+            val expired = sendWindow.collectExpired(nowMs, rtoMs = 600L)
+            for ((seq, payload) in expired) {
+                sendDataSegment(seq, payload)
             }
         }
 
@@ -178,6 +241,14 @@ class TunForwarder(
                 return
             }
 
+            if ((pkt.tcpFlags and Ipv4Packet.TCP_ACK) != 0) {
+                val fastRetrans = sendWindow.onAck(pkt.ackNum, pkt.windowSize)
+                synchronized(windowLock) { windowLock.notifyAll() }
+                if (fastRetrans != null) {
+                    sendDataSegment(fastRetrans.first, fastRetrans.second)
+                }
+            }
+
             var needAck = false
             if (pkt.payload.isNotEmpty()) {
                 needAck = true
@@ -198,18 +269,16 @@ class TunForwarder(
             }
 
             if ((pkt.tcpFlags and Ipv4Packet.TCP_FIN) != 0) {
-                needAck = true
                 clientFinReceived = true
-                // Advance expectedSeq by 1 for FIN only when FIN is at expectedSeq
                 val finSeq = (pkt.seqNum + pkt.payload.size) and 0xFFFFFFFFL
                 val ackForFin = if (finSeq == assembler.expectedSeq) (finSeq + 1L) and 0xFFFFFFFFL else assembler.expectedSeq
-                uplinkQueue.offer(ByteArray(0)) // signal half-close shutdownOutput()
+                uplinkQueue.offer(ByteArray(0))
                 val finAck = Ipv4Packet.buildTcpPacket(
                     srcIp = serverIp,
                     dstIp = clientIp,
                     srcPort = serverPort,
                     dstPort = clientPort,
-                    seqNum = serverSeq.get() and 0xFFFFFFFFL,
+                    seqNum = sendWindow.currentNextSeq(),
                     ackNum = ackForFin,
                     flags = Ipv4Packet.TCP_ACK,
                     windowSize = 65535,
@@ -225,7 +294,7 @@ class TunForwarder(
                     dstIp = clientIp,
                     srcPort = serverPort,
                     dstPort = clientPort,
-                    seqNum = serverSeq.get() and 0xFFFFFFFFL,
+                    seqNum = sendWindow.currentNextSeq(),
                     ackNum = assembler.expectedSeq,
                     flags = Ipv4Packet.TCP_ACK,
                     windowSize = 65535,
@@ -242,7 +311,7 @@ class TunForwarder(
                 dstIp = clientIp,
                 srcPort = serverPort,
                 dstPort = clientPort,
-                seqNum = serverSeq.get() and 0xFFFFFFFFL,
+                seqNum = sendWindow.currentNextSeq(),
                 ackNum = assembler.expectedSeq,
                 flags = Ipv4Packet.TCP_RST or Ipv4Packet.TCP_ACK,
                 windowSize = 0,
@@ -254,6 +323,7 @@ class TunForwarder(
         fun close() {
             if (!closed.compareAndSet(false, true)) return
             tcpSessions.remove(key)
+            synchronized(windowLock) { windowLock.notifyAll() }
             uplinkQueue.offer(ByteArray(0))
             runCatching { socket?.close() }
         }
@@ -271,6 +341,14 @@ class TunForwarder(
         val key = "${pkt.srcIpStr}:${pkt.srcPort}->${pkt.dstIpStr}:${pkt.dstPort}"
         val isSyn = (pkt.tcpFlags and Ipv4Packet.TCP_SYN) != 0 && (pkt.tcpFlags and Ipv4Packet.TCP_ACK) == 0
         if (isSyn) {
+            val existing = tcpSessions[key]
+            if (existing != null && !existing.closed.get() && existing.initialClientSeq == pkt.seqNum) {
+                // Retransmitted SYN for an in-flight/connected session: never kill it!
+                if (existing.synAckSent) {
+                    existing.sendSynAck()
+                }
+                return
+            }
             tcpSessions.remove(key)?.close()
             val session = TcpSession(key, pkt.srcIp, pkt.srcPort, pkt.dstIp, pkt.dstPort, pkt.seqNum)
             tcpSessions[key] = session
@@ -281,6 +359,9 @@ class TunForwarder(
     }
 
     private fun handleUdp(pkt: Ipv4Packet) {
+        // Drop QUIC/HTTP3 (UDP 443) so mobile HTTP clients cleanly fall back to TCP HTTPS 443
+        if (pkt.dstPort == 443) return
+
         val key = "${pkt.srcIpStr}:${pkt.srcPort}->${pkt.dstIpStr}:${pkt.dstPort}"
         val existing = udpSockets[key]
         if (existing != null) {
@@ -330,6 +411,7 @@ class TunForwarder(
 
     fun shutdown() {
         if (!running.compareAndSet(true, false)) return
+        rtoScheduler.shutdownNow()
         tcpSessions.values.toList().forEach { it.close() }
         udpSockets.values.toList().forEach { runCatching { it.close() } }
         udpSockets.clear()
