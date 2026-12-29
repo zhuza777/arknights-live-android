@@ -134,6 +134,14 @@ class OverlayForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
         when (intent?.action) {
+            ACTION_START -> {
+                applyRenderState(
+                    phaseController.onSnapshot(
+                        EngineSnapshot(OverlayPhase.IDLE, 0, "等待对局"),
+                        System.currentTimeMillis()
+                    )
+                )
+            }
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
