@@ -98,6 +98,16 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/tvBountyStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:textColor="#22C55E"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/tvSimDeaths"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

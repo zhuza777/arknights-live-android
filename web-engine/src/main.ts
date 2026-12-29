@@ -108,6 +108,8 @@ function createRealStrongholdSimRunner(): SimRunner {
       let seedsDone = 0;
       let clearCount = 0;
       let totalLeaks = 0;
+      let allBountyCollected = 0;
+      const bountyById = new Map<string, { name: string; coin: number; collected: number }>();
       const deadByName = new Map<string, { name: string; elite: boolean; dead: number }>();
 
       for (const p of parts) {
@@ -120,6 +122,12 @@ function createRealStrongholdSimRunner(): SimRunner {
         seedsDone += Number(rc.seeds || 0);
         clearCount += Number(rc.clearCount || 0);
         totalLeaks += Number(rc.totalLeaks || 0);
+        allBountyCollected += Number(rc.allBountyCollected || 0);
+        for (const b of rc.bountyItems || []) {
+          const cur = bountyById.get(b.id) ?? { name: String(b.name || '悬赏'), coin: Number(b.coin || 0), collected: 0 };
+          cur.collected += Number(b.collected || 0);
+          bountyById.set(b.id, cur);
+        }
         for (const u of rc.unitDeadList || []) {
           const cur = deadByName.get(u.name) ?? { name: u.name, elite: Boolean(u.elite), dead: 0 };
           cur.dead += Number(u.dead || 0);
@@ -142,6 +150,24 @@ function createRealStrongholdSimRunner(): SimRunner {
           elite: u.elite,
         }));
 
+      let bountyText = '';
+      let bountySecure = false;
+      if (bountyById.size > 0) {
+        const allProb = allBountyCollected / seedsDone;
+        const pct = Math.round(allProb * 100);
+        const totalCoin = [...bountyById.values()].reduce((s, b) => s + b.coin, 0);
+        const coinStr = totalCoin > 0 ? ` · +${totalCoin}金` : '';
+        if (allBountyCollected === seedsDone) {
+          bountySecure = true;
+          bountyText = `悬赏稳收 (100%${coinStr})`;
+        } else {
+          const detail = [...bountyById.values()]
+            .map((b) => `${b.name} ${Math.round((b.collected / seedsDone) * 100)}%`)
+            .join(' / ');
+          bountyText = `悬赏收割 ${pct}% (${detail})`;
+        }
+      }
+
       const summary =
         clearCount === seedsDone
           ? `${seedsDone}/${seedsDone} 遍全通`
@@ -159,6 +185,8 @@ function createRealStrongholdSimRunner(): SimRunner {
           meanLeaks: Number(meanLeaks.toFixed(2)),
           topDeaths,
           summary,
+          bountyText,
+          bountySecure,
         },
       };
     },

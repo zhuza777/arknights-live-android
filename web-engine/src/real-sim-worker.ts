@@ -123,6 +123,23 @@ function runSingleBattle(spec: any, seed: number, ds: any, players: string[]) {
   return job.output();
 }
 
+function missedKill(b: any, pp: any, unspawned: any, spawns: any[]): boolean {
+  if (pp?.leaked?.some((l: any) => l?.mods?.bountyId === b.id)) return true;
+  return Boolean(
+    unspawned?.some((u: any) => {
+      if (u?.mods?.bountyId) return u.mods.bountyId === b.id;
+      if (u?.tag !== 'bounty' || u?.enemyKey !== b.enemyId) return false;
+      return spawns.some((s: any) => {
+        if (s?.mods?.bountyId !== b.id) return false;
+        for (let i = 0; i < (s.count || 1); i++) {
+          if (Math.abs(u.time - (s.time + i * (s.interval || 0))) < 1e-6) return true;
+        }
+        return false;
+      });
+    }),
+  );
+}
+
 async function handleRun(msg: {
   id: number;
   round: number;
@@ -204,16 +221,42 @@ async function handleRun(msg: {
     return;
   }
 
-  const { spec, playerId, unitMetaByUid } = built;
+  const { spec, playerId, unitMetaByUid, bountySpecs = [], spawns = [] } = built;
   const leaksList: number[] = [];
   const unitDeadCounts = new Map<number, { name: string; elite: boolean; dead: number }>();
+  const bountyItems = (bountySpecs || []).map((b: any) => ({
+    id: String(b.id),
+    name: String(b.name || b.enemyId || '悬赏'),
+    coin: Number(b.coin || 0),
+    payout: b.payout,
+    enemyId: b.enemyId,
+    kind: b.kind,
+    collected: 0,
+  }));
+  let allBountyCollected = 0;
 
   for (let i = 0; i < seedList.length; i++) {
     if (cancelledIds.has(msg.id)) return;
     const out = runSingleBattle(spec, seedList[i], ctx.ds, [playerId]);
-    const pp = out?.result?.players?.[playerId];
-    const leaks = Number(pp?.leaked ?? pp?.leaks ?? 0);
-    leaksList.push(leaks);
+    const pp = out?.result?.perPlayer?.[playerId];
+    const counted = (pp?.leaked || []).filter((l: any) => l && l.counted !== false);
+    leaksList.push(counted.length);
+
+    if (bountyItems.length > 0 && pp) {
+      let missedAny = false;
+      for (const b of bountyItems) {
+        const lost =
+          b.payout === 'perfect'
+            ? counted.length > 0
+            : missedKill(b, pp, out?.result?.unspawned, spawns);
+        if (!lost) {
+          b.collected += 1;
+        } else {
+          missedAny = true;
+        }
+      }
+      if (!missedAny) allBountyCollected += 1;
+    }
 
     const endAliveByUid = new Map<number, boolean>(
       (pp?.unitsEnd || []).map((u: any) => [Number(u.uid), Boolean(u.alive)]),
@@ -279,6 +322,13 @@ async function handleRun(msg: {
       clearCount,
       totalLeaks: leaksList.reduce((a, b) => a + b, 0),
       unitDeadList: [...unitDeadCounts.values()],
+      allBountyCollected,
+      bountyItems: bountyItems.map((b: any) => ({
+        id: b.id,
+        name: b.name,
+        coin: b.coin,
+        collected: b.collected,
+      })),
     },
     result: {
       simPredict: {
