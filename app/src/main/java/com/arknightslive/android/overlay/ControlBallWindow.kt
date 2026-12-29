@@ -30,6 +30,7 @@ class ControlBallWindow(
     private val onTogglePaths: () -> Boolean,
     private val onTogglePanel: () -> Boolean,
     private val onToggleCalibration: () -> Boolean,
+    private val onToggleMatchEnemies: () -> Unit,
     private val onRerunSim: () -> Unit,
     private val onCycleOpacity: () -> Float,
     private val onStopAll: () -> Unit
@@ -40,6 +41,7 @@ class ControlBallWindow(
     private val btnTogglePath: TextView = rootView.findViewById(R.id.btnTogglePath)
     private val btnTogglePanel: TextView = rootView.findViewById(R.id.btnTogglePanel)
     private val btnCalibrate: TextView = rootView.findViewById(R.id.btnCalibrate)
+    private val btnMatchEnemies: TextView = rootView.findViewById(R.id.btnMatchEnemies)
     private val btnRerunSim: TextView = rootView.findViewById(R.id.btnRerunSim)
     private val btnOpacity: TextView = rootView.findViewById(R.id.btnOpacity)
     private val btnStopAll: TextView = rootView.findViewById(R.id.btnStopAll)
@@ -135,6 +137,10 @@ class ControlBallWindow(
         btnCalibrate.setOnClickListener {
             val cal = onToggleCalibration()
             btnCalibrate.text = if (cal) "退出校准" else "棋盘校准"
+            closeMenu()
+        }
+        btnMatchEnemies.setOnClickListener {
+            onToggleMatchEnemies()
             closeMenu()
         }
         btnRerunSim.setOnClickListener {

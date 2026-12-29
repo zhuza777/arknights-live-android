@@ -71,7 +71,16 @@ data class EnemyPreviewItem(
     val name: String,
     val count: Int,
     val isBounty: Boolean = false,
-    val isBoss: Boolean = false
+    val isBoss: Boolean = false,
+    val isAir: Boolean = false
+)
+
+data class WavePlanRound(
+    val round: Int,
+    val typeName: String,
+    val hasAir: Boolean,
+    val isBoss: Boolean,
+    val enemies: List<EnemyPreviewItem>
 )
 
 data class RoutePoint(
@@ -104,6 +113,7 @@ data class EngineSnapshot(
     val nextWaveRound: Int = 0,
     val nextWaveTypeName: String = "",
     val nextWaveEnemies: List<EnemyPreviewItem> = emptyList(),
+    val matchWavePlan: List<WavePlanRound> = emptyList(),
     val roundStacks: List<RoundStackItem> = emptyList(),
     val simPredict: SimPredictData? = null,
     val bossPredict: BossPredictData? = null,
@@ -124,6 +134,7 @@ data class EngineSnapshot(
             val nextWaveRound = obj.optInt("nextWaveRound", 0)
             val nextWaveTypeName = obj.optString("nextWaveTypeName", "")
             val nextWaveEnemies = parseEnemyList(obj.optJSONArray("nextWaveEnemies"))
+            val matchWavePlan = parseWavePlan(obj.optJSONArray("matchWavePlan"))
             val inDecision = obj.optBoolean("inDecision", false)
             val roundStacks = parseStackList(obj.optJSONArray("roundStacks"))
             val routes = parseRoutes(obj.optJSONArray("routes"))
@@ -195,6 +206,7 @@ data class EngineSnapshot(
                 nextWaveRound = nextWaveRound,
                 nextWaveTypeName = nextWaveTypeName,
                 nextWaveEnemies = nextWaveEnemies,
+                matchWavePlan = matchWavePlan,
                 roundStacks = roundStacks,
                 simPredict = simPredict,
                 bossPredict = bossPredict,
@@ -224,7 +236,28 @@ data class EngineSnapshot(
                         name = e.optString("name", ""),
                         count = e.optInt("count", 1),
                         isBounty = e.optBoolean("isBounty", false),
-                        isBoss = e.optBoolean("isBoss", false)
+                        isBoss = e.optBoolean("isBoss", false),
+                        isAir = e.optBoolean("isAir", false)
+                    )
+                )
+            }
+            return out
+        }
+
+        private fun parseWavePlan(arr: JSONArray?): List<WavePlanRound> {
+            if (arr == null) return emptyList()
+            val out = mutableListOf<WavePlanRound>()
+            for (i in 0 until arr.length()) {
+                val w = arr.optJSONObject(i) ?: continue
+                val enemies = parseEnemyList(w.optJSONArray("enemies"))
+                if (enemies.isEmpty()) continue
+                out.add(
+                    WavePlanRound(
+                        round = w.optInt("round", 0),
+                        typeName = w.optString("typeName", ""),
+                        hasAir = w.optBoolean("hasAir", false),
+                        isBoss = w.optBoolean("isBoss", false),
+                        enemies = enemies
                     )
                 )
             }

@@ -25,6 +25,7 @@ import com.arknightslive.android.model.RoutePoint
 import com.arknightslive.android.model.RoutePolyline
 import com.arknightslive.android.model.SimDeathStat
 import com.arknightslive.android.model.SimPredictData
+import com.arknightslive.android.model.WavePlanRound
 
 /**
  * Foreground service coordinating the three floating overlay windows, the phase state machine,
@@ -38,6 +39,7 @@ class OverlayForegroundService : Service() {
     private lateinit var pathWindow: PathOverlayWindow
     private lateinit var functionWindow: FunctionOverlayWindow
     private lateinit var waveBanner: WaveBannerWindow
+    private lateinit var matchEnemiesWindow: MatchEnemiesWindow
     private lateinit var controlBall: ControlBallWindow
     private lateinit var engineHost: EngineWebViewHost
 
@@ -79,6 +81,7 @@ class OverlayForegroundService : Service() {
         }
 
         waveBanner = WaveBannerWindow(this, wm, prefs)
+        matchEnemiesWindow = MatchEnemiesWindow(this, wm)
 
         controlBall = ControlBallWindow(
             context = this,
@@ -117,6 +120,9 @@ class OverlayForegroundService : Service() {
                 pathWindow.setCalibrationMode(next)
                 next
             },
+            onToggleMatchEnemies = {
+                matchEnemiesWindow.toggleManual()
+            },
             onRerunSim = { engineHost.forceSim() },
             onCycleOpacity = {
                 val steps = listOf(0.95f, 0.82f, 0.68f, 0.52f)
@@ -148,6 +154,7 @@ class OverlayForegroundService : Service() {
         pathWindow.attach()
         functionWindow.attach()
         waveBanner.attach()
+        matchEnemiesWindow.attach()
         controlBall.attach()
         LocalVpnService.frameListeners.add(frameListener)
         handler.postDelayed(tickRunnable, 500L)
@@ -158,6 +165,7 @@ class OverlayForegroundService : Service() {
         startForegroundCompat()
         when (intent?.action) {
             ACTION_START -> {
+                matchEnemiesWindow.resetMatch()
                 applyRenderState(
                     phaseController.onSnapshot(
                         EngineSnapshot(OverlayPhase.IDLE, 0, "等待对局"),
@@ -187,6 +195,10 @@ class OverlayForegroundService : Service() {
         functionWindow.render(state)
         waveBanner.render(state, phaseController.isPanelEnabled())
         pathWindow.setRoutes(state.snapshot?.routes ?: emptyList(), state.showPaths)
+        val snap = state.snapshot
+        if (snap != null && snap.matchWavePlan.isNotEmpty()) {
+            matchEnemiesWindow.updatePlan(snap.matchWavePlan, snap.round, prefs.openingDurationSec)
+        }
     }
 
     private fun startForegroundCompat() {
@@ -281,6 +293,13 @@ class OverlayForegroundService : Service() {
                     EnemyPreviewItem("e4", "弩手组长", 4),
                     EnemyPreviewItem("e5", "帝国炮火先兆者", 2)
                 ),
+                matchWavePlan = listOf(
+                    WavePlanRound(1, "近战", false, false, listOf(EnemyPreviewItem("e1", "源石虫", 6))),
+                    WavePlanRound(2, "空军", true, false, listOf(EnemyPreviewItem("e2", "妖怪MKII", 4, isAir = true), EnemyPreviewItem("e3", "重装防御者", 2))),
+                    WavePlanRound(7, "混编", false, false, listOf(EnemyPreviewItem("e1", "源石虫", 6), EnemyPreviewItem("e3", "重装防御者", 2))),
+                    WavePlanRound(8, "空军", true, false, listOf(EnemyPreviewItem("e4", "帝国无人机", 5, isAir = true), EnemyPreviewItem("e5", "炮火先兆者", 2))),
+                    WavePlanRound(9, "Boss", false, true, listOf(EnemyPreviewItem("e6", "蒸汽骑士", 1, isBoss = true)))
+                ),
                 simPredict = SimPredictData(
                     status = "ready",
                     round = 7,
@@ -308,6 +327,7 @@ class OverlayForegroundService : Service() {
         handler.removeCallbacks(tickRunnable)
         LocalVpnService.frameListeners.remove(frameListener)
         controlBall.detach()
+        matchEnemiesWindow.detach()
         waveBanner.detach()
         functionWindow.detach()
         pathWindow.detach()

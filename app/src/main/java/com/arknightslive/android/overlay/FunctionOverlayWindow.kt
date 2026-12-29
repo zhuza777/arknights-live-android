@@ -153,10 +153,8 @@ class FunctionOverlayWindow(
                     snap.openingEnemies.joinToString("  ·  ") { e ->
                         if (e.isBoss) "【Boss】${e.name}" else "${e.name}×${e.count}"
                     }
-                } else if (snap.banPoolNames.isNotEmpty()) {
-                    "Ban 位: " + snap.banPoolNames.joinToString(" / ")
                 } else {
-                    "等待敌情数据…"
+                    snap.banPoolNames.firstOrNull() ?: "等待本局出怪数据…"
                 }
                 tvOpeningEnemies.text = enemiesText
             }

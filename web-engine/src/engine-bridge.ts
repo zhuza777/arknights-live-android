@@ -316,6 +316,7 @@ export class MobileEngineBridge {
     const openingEnemies = this.extractOpeningEnemies(state);
     const waveEnemies = this.extractWaveEnemies(state);
     const nextWave = this.extractNextWave(state, round);
+    const matchWavePlan = this.extractMatchWavePlan(state);
     const roundStacks = this.extractRoundStacks(state);
     const routes = this.extractRoutes(state, waveEnemies);
     const bossDamageBar = this.extractBossDamageBar(state, round);
@@ -326,12 +327,13 @@ export class MobileEngineBridge {
       round,
       statusLabel: buildStatusLabel(phase, round),
       inDecision,
-      banPoolNames,
+      banPoolNames: [],
       openingEnemies,
       waveEnemies,
       nextWaveRound: nextWave.round,
       nextWaveTypeName: nextWave.typeName,
       nextWaveEnemies: nextWave.enemies,
+      matchWavePlan,
       roundStacks,
       simPredict: this.lastSimPredict,
       bossPredict: this.lastBossPredict,
@@ -409,6 +411,69 @@ export class MobileEngineBridge {
       }
     }
     return out;
+  }
+
+  private isAirEnemy(id: string, name: string): boolean {
+    const flyList = (this.routeData as any)?.flyEnemies;
+    if (Array.isArray(flyList) && flyList.includes(id)) return true;
+    return /无人机|飞|空|鹰|鸟|艇|浮游/.test(name);
+  }
+
+  private extractMatchWavePlan(state: any): Array<Record<string, unknown>> {
+    const out: Array<Record<string, unknown>> = [];
+    const plan = Array.isArray(state?.wavePlan) ? state.wavePlan : [];
+    const normalMax = Number(state?.enemyPool?.normalMax || 13);
+
+    for (const w of plan) {
+      const r = Number(w?.round || 0);
+      if (r <= 0) continue;
+      const rawList = Array.isArray(w.enemies) && w.enemies.length ? w.enemies : w.actions || [];
+      let hasAir = false;
+      const enemies = rawList.map((e: any) => {
+        const id = String(e.id || e.enemyId || '');
+        const name = String(e.name || id || '敌人');
+        const isAir = this.isAirEnemy(id, name);
+        if (isAir) hasAir = true;
+        return {
+          id,
+          name,
+          count: Number(e.count || 1),
+          isBounty: false,
+          isBoss: Boolean(e.isBoss || r > normalMax),
+          isAir,
+        };
+      });
+      if (!enemies.length) continue;
+      out.push({
+        round: r,
+        typeName: String(w.enemyTypeName || ''),
+        hasAir,
+        isBoss: r > normalMax,
+        enemies,
+      });
+    }
+
+    const hasBossRow = out.some((row) => row.isBoss);
+    if (!hasBossRow && state?.plannedBosses?.normal?.name) {
+      out.push({
+        round: normalMax + 1,
+        typeName: 'Boss',
+        hasAir: false,
+        isBoss: true,
+        enemies: [
+          {
+            id: String(state.plannedBosses.normal.enemyId || 'boss'),
+            name: String(state.plannedBosses.normal.name),
+            count: 1,
+            isBounty: false,
+            isBoss: true,
+            isAir: false,
+          },
+        ],
+      });
+    }
+
+    return out.sort((a, b) => Number(a.round) - Number(b.round));
   }
 
   private extractNextWave(
