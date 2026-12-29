@@ -614,8 +614,8 @@ export class MobileEngineBridge {
         for (const seg of solved.segments) {
           if (!Array.isArray(seg) || seg.length < 2) continue;
           const points = seg.map((pt) => ({
-            u: Math.max(0, Math.min(1, (pt.col - 2) / 9)),
-            v: Math.max(0, Math.min(1, (5 - pt.row) / 4)),
+            u: Math.max(-0.1, Math.min(1.1, (pt.col - 2 + 0.5) / 9)),
+            v: Math.max(-0.1, Math.min(1.1, (5 - pt.row + 0.5) / 4)),
           }));
           const key = `${isBounty ? 'B' : 'N'}:${points.map((p) => `${p.u.toFixed(2)},${p.v.toFixed(2)}`).join('|')}`;
           if (seenGeom.has(key)) continue;

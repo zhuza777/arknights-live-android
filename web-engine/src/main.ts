@@ -182,8 +182,10 @@ function createRealStrongholdSimRunner(): SimRunner {
 async function bootstrap(): Promise<void> {
   try {
     let routeData: unknown = null;
-    await Promise.all(
-      DATA_FILES.map(async (file) => {
+    const terrainByMap = new Map<string, unknown[]>();
+
+    await Promise.all([
+      ...DATA_FILES.map(async (file) => {
         const resp = await fetch(`./data/${file}`);
         if (!resp.ok) return;
         const text = await resp.text();
@@ -192,7 +194,22 @@ async function bootstrap(): Promise<void> {
           routeData = JSON.parse(text);
         }
       }),
-    );
+      (async () => {
+        const idxResp = await fetch('./maps/manifest.json');
+        if (!idxResp.ok) return;
+        const names: string[] = await idxResp.json();
+        await Promise.all(
+          names.map(async (name) => {
+            const r = await fetch(`./maps/${name}`);
+            if (!r.ok) return;
+            const bundle = await r.json();
+            if (bundle?.levelId && bundle?.stage && Array.isArray(bundle?.cells)) {
+              terrainByMap.set(`${bundle.levelId}:${bundle.stage}`, bundle.cells);
+            }
+          }),
+        );
+      })(),
+    ]);
 
     const chessData = loadChessData('/');
     const liveEngine = new LiveEngine(chessData, 4, false);
@@ -200,7 +217,13 @@ async function bootstrap(): Promise<void> {
     const bridge = new MobileEngineBridge({
       engine: liveEngine as any,
       routeData,
-      solveRoute: (rd, st, target) => solveRoutesForEnemy(rd, st, target) as any,
+      solveRoute: (rd, st, target) => {
+        const mapId = st?.mapId;
+        const normalMax = Number(st?.enemyPool?.normalMax || 13);
+        const stage = Number(target?.round || st?.round || 0) > normalMax ? 'boss' : 'initial';
+        const cells = mapId ? (terrainByMap.get(`${mapId}:${stage}`) ?? null) : null;
+        return solveRoutesForEnemy(rd, st, target, cells as any) as any;
+      },
       simRunner: createRealStrongholdSimRunner(),
       debounceMs: 400,
       simSeeds: 10,
