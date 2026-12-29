@@ -136,7 +136,7 @@ async function bootstrap(): Promise<void> {
       }),
     );
 
-    const chessData = loadChessData('/data');
+    const chessData = loadChessData('/');
     const liveEngine = new LiveEngine(chessData, 4, false);
 
     const bridge = new MobileEngineBridge({
