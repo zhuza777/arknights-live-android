@@ -114,6 +114,7 @@ class OverlayForegroundService : Service() {
 
         engineHost = EngineWebViewHost(
             context = this,
+            windowManager = wm,
             onSnapshot = { snap ->
                 applyRenderState(phaseController.onSnapshot(snap, System.currentTimeMillis()))
             },
