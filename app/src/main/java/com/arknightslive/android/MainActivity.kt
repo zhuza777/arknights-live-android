@@ -7,6 +7,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,6 +67,10 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+
+        binding.btnGrantBattery.setOnClickListener {
+            requestIgnoreBatteryOptimization()
         }
 
         binding.btnStartStop.setOnClickListener {
@@ -182,6 +187,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestIgnoreBatteryOptimization() {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:$packageName")
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
     private fun detectInstalledClients(): List<String> {
         return GamePackages.ALL.filter { pkg ->
             try {
@@ -216,6 +230,15 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         binding.tvNotifPerm.text = if (notifGranted) "2. 通知权限：已开启 ✓" else "2. 通知权限：未开启"
         binding.btnGrantNotif.isEnabled = !notifGranted
+
+        val pm = getSystemService(PowerManager::class.java)
+        val batteryIgnored = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        binding.tvBatteryPerm.text = if (batteryIgnored) {
+            "3. 后台保活（电池无限制）：已开启 ✓"
+        } else {
+            "3. 后台保活（防杀后台断线）：未开启"
+        }
+        binding.btnGrantBattery.isEnabled = !batteryIgnored
 
         val vpnOn = LocalVpnService.isRunning
         val overlayOn = OverlayForegroundService.isRunning

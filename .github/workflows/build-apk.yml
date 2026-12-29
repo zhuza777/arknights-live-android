@@ -47,17 +47,29 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Run Android unit tests & assemble APK
+      - name: Decode Release Keystore
+        if: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/release.jks"
+          echo "SIGNING_STORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+
+      - name: Run Android unit tests & assemble Release APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
           mkdir -p release-out
-          cp app/build/outputs/apk/debug/app-debug.apk release-out/arknights-live-android-${{ github.ref_name }}.apk
+          cp app/build/outputs/apk/release/app-release.apk release-out/arknights-live-android-${{ github.ref_name }}-release.apk
 
-      - name: Upload APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: arknights-live-android-apk
+          name: arknights-live-android-release-apk
           path: release-out/*.apk
 
       - name: Publish GitHub Release on tag

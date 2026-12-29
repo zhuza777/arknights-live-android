@@ -134,6 +134,38 @@
                         android:text="授权"
                         android:textSize="12sp" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvBatteryPerm"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="3. 后台保活（关闭电池优化）"
+                        android:textColor="#E2E8F0"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnGrantBattery"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:text="去开启"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="⚠ 重要提示：开启本地 VPN 监听后，若助手在后台被系统杀掉会导致当前游戏断线！强烈建议开启上方「后台保活（电池无限制）」，并在多任务界面给本助手上锁。"
+                    android:textColor="#FBBF24"
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <!-- Primary Actions -->
