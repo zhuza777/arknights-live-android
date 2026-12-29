@@ -120,6 +120,7 @@ export class MobileEngineBridge {
   private lastSimPredict: Record<string, unknown> | null = null;
   private lastBossPredict: Record<string, unknown> | null = null;
   private lastSimRound = -1;
+  private lastSimFingerprint = '';
 
   constructor(opts: BridgeOptions) {
     this.engine = opts.engine;
@@ -159,6 +160,7 @@ export class MobileEngineBridge {
     this.lastSimPredict = null;
     this.lastBossPredict = null;
     this.lastSimRound = -1;
+    this.lastSimFingerprint = '';
     this.emitSnapshot();
   }
 
@@ -183,10 +185,12 @@ export class MobileEngineBridge {
       this.lastSimPredict = null;
       this.lastBossPredict = null;
       this.lastSimRound = round;
+      this.lastSimFingerprint = '';
     }
 
     if (phase === 'NORMAL_COMBAT' || phase === 'BOSS_COMBAT' || phase === 'IDLE') {
       this.cancelPendingSim();
+      this.lastSimFingerprint = '';
       this.emitSnapshot();
       return;
     }
@@ -194,8 +198,23 @@ export class MobileEngineBridge {
     this.emitSnapshot();
 
     if ((phase === 'NORMAL_PREP' || phase === 'BOSS_PREP') && this.simRunner) {
-      const snap = this.engine.buildSimSnapshot?.({ targetRound: round });
+      const snap = this.engine.buildSimSnapshot?.({ targetRound: round }) as any;
       if (!snap) return;
+
+      const fingerprint = JSON.stringify({
+        round,
+        isBoss: phase === 'BOSS_PREP',
+        seeds: this.simSeeds,
+        board: snap.board,
+        bonds: snap.bonds,
+        waveActions: snap.waveActions,
+        extraEnemies: snap.extraEnemies,
+        bounties: snap.bounties,
+      });
+      if (!force && fingerprint === this.lastSimFingerprint) {
+        return;
+      }
+      this.lastSimFingerprint = fingerprint;
 
       if (this.debounceTimer != null) {
         clearTimeout(this.debounceTimer);

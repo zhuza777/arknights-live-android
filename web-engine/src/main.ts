@@ -39,49 +39,142 @@ const DATA_FILES = [
 ];
 
 function createRealStrongholdSimRunner(): SimRunner {
-  const worker = new Worker(new URL('./real-sim-worker.ts', import.meta.url), { type: 'module' });
-  const pending = new Map<number, (val: any) => void>();
+  const POOL_SIZE = 3;
+  const workers = Array.from(
+    { length: POOL_SIZE },
+    () => new Worker(new URL('./real-sim-worker.ts', import.meta.url), { type: 'module' }),
+  );
+  let subSeq = 0;
+  const pendingSub = new Map<number, (msg: any) => void>();
+  const jobSubIds = new Map<number, number[]>();
 
-  worker.onmessage = (ev: MessageEvent) => {
-    const msg = ev.data;
-    const resolve = pending.get(msg?.id);
-    if (!resolve) return;
-    pending.delete(msg.id);
-    if (msg.result) {
-      resolve(msg.result);
-    } else {
-      console.warn('[StrongholdSim] worker returned error:', msg?.error);
-      resolve({});
-    }
-  };
+  for (const w of workers) {
+    w.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data;
+      const cb = pendingSub.get(msg?.id);
+      if (!cb) return;
+      pendingSub.delete(msg.id);
+      cb(msg);
+    };
+    w.onerror = (err) => {
+      console.error('[StrongholdSim] worker error:', err.message);
+    };
+  }
 
-  worker.onerror = (err) => {
-    console.error('[StrongholdSim] worker error:', err.message);
-    for (const resolve of pending.values()) resolve({});
-    pending.clear();
-  };
+  function runOnWorker(workerIdx: number, payload: Record<string, unknown>, parentJobId: number): Promise<any> {
+    return new Promise((resolve) => {
+      const subId = ++subSeq;
+      const list = jobSubIds.get(parentJobId) ?? [];
+      list.push(subId);
+      jobSubIds.set(parentJobId, list);
+      pendingSub.set(subId, resolve);
+      workers[workerIdx].postMessage({ ...payload, id: subId });
+    });
+  }
 
   return {
-    run(req) {
-      return new Promise((resolve) => {
-        pending.set(req.id, resolve);
-        worker.postMessage({
-          cmd: 'run',
-          id: req.id,
+    async run(req) {
+      if (req.isBoss) {
+        const res = await runOnWorker(
+          0,
+          { cmd: 'run', round: req.round, isBoss: true, seeds: 2, snapshot: req.snapshot },
+          req.id,
+        );
+        jobSubIds.delete(req.id);
+        return res?.result || {};
+      }
+
+      const totalSeeds = Math.max(1, Math.min(30, req.seeds || 10));
+      const buckets: number[][] = Array.from({ length: POOL_SIZE }, () => []);
+      for (let s = 1; s <= totalSeeds; s++) {
+        buckets[(s - 1) % POOL_SIZE].push(s);
+      }
+
+      const activeBuckets = buckets
+        .map((seedList, idx) => ({ seedList, idx }))
+        .filter((b) => b.seedList.length > 0);
+
+      const parts = await Promise.all(
+        activeBuckets.map(({ seedList, idx }) =>
+          runOnWorker(
+            idx,
+            { cmd: 'run', round: req.round, isBoss: false, seeds: seedList.length, seedList, snapshot: req.snapshot },
+            req.id,
+          ),
+        ),
+      );
+      jobSubIds.delete(req.id);
+
+      let seedsDone = 0;
+      let clearCount = 0;
+      let totalLeaks = 0;
+      const deadByName = new Map<string, { name: string; elite: boolean; dead: number }>();
+
+      for (const p of parts) {
+        if (p?.error) {
+          console.warn('[StrongholdSim] worker error:', p.error);
+          continue;
+        }
+        const rc = p?.rawCounts;
+        if (!rc) continue;
+        seedsDone += Number(rc.seeds || 0);
+        clearCount += Number(rc.clearCount || 0);
+        totalLeaks += Number(rc.totalLeaks || 0);
+        for (const u of rc.unitDeadList || []) {
+          const cur = deadByName.get(u.name) ?? { name: u.name, elite: Boolean(u.elite), dead: 0 };
+          cur.dead += Number(u.dead || 0);
+          deadByName.set(u.name, cur);
+        }
+      }
+
+      if (seedsDone <= 0) return {};
+
+      const clearProb = clearCount / seedsDone;
+      const leakProb = 1 - clearProb;
+      const meanLeaks = totalLeaks / seedsDone;
+      const topDeaths = [...deadByName.values()]
+        .filter((u) => u.dead > 0)
+        .sort((a, b) => b.dead - a.dead)
+        .slice(0, 3)
+        .map((u) => ({
+          name: u.name,
+          deadRate: Number((u.dead / seedsDone).toFixed(2)),
+          elite: u.elite,
+        }));
+
+      const summary =
+        clearCount === seedsDone
+          ? `${seedsDone}/${seedsDone} 遍全通`
+          : clearCount === 0
+            ? `${seedsDone} 遍均漏怪 (均漏 ${meanLeaks.toFixed(1)})`
+            : `${clearCount}/${seedsDone} 遍通关`;
+
+      return {
+        simPredict: {
+          status: 'ready',
           round: req.round,
-          isBoss: req.isBoss,
-          seeds: req.seeds,
-          snapshot: req.snapshot,
-        });
-      });
+          seeds: seedsDone,
+          clearProb: Number(clearProb.toFixed(3)),
+          leakProb: Number(leakProb.toFixed(3)),
+          meanLeaks: Number(meanLeaks.toFixed(2)),
+          topDeaths,
+          summary,
+        },
+      };
     },
     cancel(id) {
-      const resolve = pending.get(id);
-      if (resolve) {
-        pending.delete(id);
-        resolve({});
+      const subs = jobSubIds.get(id) ?? [];
+      jobSubIds.delete(id);
+      for (const subId of subs) {
+        const cb = pendingSub.get(subId);
+        if (cb) {
+          pendingSub.delete(subId);
+          cb({});
+        }
+        for (const w of workers) {
+          w.postMessage({ cmd: 'cancel', id: subId });
+        }
       }
-      worker.postMessage({ cmd: 'cancel', id });
     },
   };
 }

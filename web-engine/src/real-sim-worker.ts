@@ -99,7 +99,7 @@ async function ensureInit(): Promise<void> {
       const ds = new simdataMod.DataSource(raw, null);
       const builder = createSpecBuilder(mods);
       ctx = {
-        spVersion: 'act3autochess-v3_1_1',
+        spVersion: 'act3autochess@V3_1_1',
         raw,
         ds,
         gds: new Map(),
@@ -128,12 +128,16 @@ async function handleRun(msg: {
   round: number;
   isBoss: boolean;
   seeds: number;
+  seedList?: number[];
   snapshot: any;
 }) {
   await ensureInit();
   if (!ctx || cancelledIds.has(msg.id)) return;
 
-  const seeds = Math.max(1, Math.min(30, Number(msg.seeds) || 10));
+  const seedList = Array.isArray(msg.seedList) && msg.seedList.length
+    ? msg.seedList
+    : Array.from({ length: Math.max(1, Math.min(30, Number(msg.seeds) || 10)) }, (_, i) => i + 1);
+  const seeds = seedList.length;
 
   if (msg.isBoss) {
     const bossRes: any = await runBossPrediction(msg.snapshot, ctx, mods, ctx.builder, {
@@ -204,9 +208,9 @@ async function handleRun(msg: {
   const leaksList: number[] = [];
   const unitDeadCounts = new Map<number, { name: string; elite: boolean; dead: number }>();
 
-  for (let i = 0; i < seeds; i++) {
+  for (let i = 0; i < seedList.length; i++) {
     if (cancelledIds.has(msg.id)) return;
-    const out = runSingleBattle(spec, i + 1, ctx.ds, [playerId]);
+    const out = runSingleBattle(spec, seedList[i], ctx.ds, [playerId]);
     const pp = out?.result?.players?.[playerId];
     const leaks = Number(pp?.leaked ?? pp?.leaks ?? 0);
     leaksList.push(leaks);
@@ -270,6 +274,12 @@ async function handleRun(msg: {
 
   (self as any).postMessage({
     id: msg.id,
+    rawCounts: {
+      seeds,
+      clearCount,
+      totalLeaks: leaksList.reduce((a, b) => a + b, 0),
+      unitDeadList: [...unitDeadCounts.values()],
+    },
     result: {
       simPredict: {
         status: 'ready',
