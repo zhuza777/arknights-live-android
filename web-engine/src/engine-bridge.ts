@@ -315,17 +315,23 @@ export class MobileEngineBridge {
 
     const openingEnemies = this.extractOpeningEnemies(state);
     const waveEnemies = this.extractWaveEnemies(state);
+    const nextWave = this.extractNextWave(state, round);
     const roundStacks = this.extractRoundStacks(state);
     const routes = this.extractRoutes(state, waveEnemies);
     const bossDamageBar = this.extractBossDamageBar(state, round);
+    const inDecision = Boolean(state.decision && !state.decision.picked);
 
     this.onUpdate({
       phase,
       round,
       statusLabel: buildStatusLabel(phase, round),
+      inDecision,
       banPoolNames,
       openingEnemies,
       waveEnemies,
+      nextWaveRound: nextWave.round,
+      nextWaveTypeName: nextWave.typeName,
+      nextWaveEnemies: nextWave.enemies,
       roundStacks,
       simPredict: this.lastSimPredict,
       bossPredict: this.lastBossPredict,
@@ -372,9 +378,11 @@ export class MobileEngineBridge {
 
   private extractWaveEnemies(state: any): Array<Record<string, unknown>> {
     const out: Array<Record<string, unknown>> = [];
-    const actions = state?.wave?.actions;
-    if (Array.isArray(actions)) {
-      for (const a of actions) {
+    const enemies = Array.isArray(state?.wave?.enemies) && state.wave.enemies.length
+      ? state.wave.enemies
+      : state?.wave?.actions;
+    if (Array.isArray(enemies)) {
+      for (const a of enemies) {
         const id = String(a.id || a.enemyId || '');
         if (!id) continue;
         out.push({
@@ -401,6 +409,49 @@ export class MobileEngineBridge {
       }
     }
     return out;
+  }
+
+  private extractNextWave(
+    state: any,
+    round: number,
+  ): { round: number; typeName: string; enemies: Array<Record<string, unknown>> } {
+    const targetRound = round > 0 ? round + 1 : 1;
+    const plan = Array.isArray(state?.wavePlan) ? state.wavePlan : [];
+    const next = plan.find((w: any) => Number(w?.round) === targetRound);
+    if (next) {
+      const list = Array.isArray(next.enemies) && next.enemies.length ? next.enemies : next.actions || [];
+      const mapped = list.map((e: any) => ({
+        id: String(e.id || e.enemyId || ''),
+        name: String(e.name || e.id || '敌人'),
+        count: Number(e.count || 1),
+        isBounty: false,
+        isBoss: Boolean(e.isBoss),
+      }));
+      return {
+        round: targetRound,
+        typeName: String(next.enemyTypeName || ''),
+        enemies: mapped,
+      };
+    }
+
+    const normalMax = Number(state?.enemyPool?.normalMax || 13);
+    if (targetRound > normalMax && state?.plannedBosses?.normal?.name) {
+      return {
+        round: targetRound,
+        typeName: 'Boss',
+        enemies: [
+          {
+            id: String(state.plannedBosses.normal.enemyId || 'boss'),
+            name: String(state.plannedBosses.normal.name),
+            count: 1,
+            isBounty: false,
+            isBoss: true,
+          },
+        ],
+      };
+    }
+
+    return { round: targetRound, typeName: '', enemies: [] };
   }
 
   private extractRoundStacks(state: any): Array<Record<string, unknown>> {

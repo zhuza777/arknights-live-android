@@ -37,6 +37,7 @@ class OverlayForegroundService : Service() {
     private lateinit var phaseController: PhaseVisibilityController
     private lateinit var pathWindow: PathOverlayWindow
     private lateinit var functionWindow: FunctionOverlayWindow
+    private lateinit var waveBanner: WaveBannerWindow
     private lateinit var controlBall: ControlBallWindow
     private lateinit var engineHost: EngineWebViewHost
 
@@ -76,6 +77,8 @@ class OverlayForegroundService : Service() {
         functionWindow = FunctionOverlayWindow(this, wm, prefs) { collapsed ->
             applyRenderState(phaseController.setMinimized(collapsed))
         }
+
+        waveBanner = WaveBannerWindow(this, wm, prefs)
 
         controlBall = ControlBallWindow(
             context = this,
@@ -121,6 +124,7 @@ class OverlayForegroundService : Service() {
                 val next = steps.firstOrNull { it < cur - 0.05f } ?: steps.first()
                 prefs.panelOpacity = next
                 functionWindow.setOpacity(next)
+                waveBanner.setOpacity(next)
                 next
             },
             onStopAll = {
@@ -143,6 +147,7 @@ class OverlayForegroundService : Service() {
 
         pathWindow.attach()
         functionWindow.attach()
+        waveBanner.attach()
         controlBall.attach()
         LocalVpnService.frameListeners.add(frameListener)
         handler.postDelayed(tickRunnable, 500L)
@@ -172,6 +177,7 @@ class OverlayForegroundService : Service() {
                 phaseController.setOpeningDurationSec(prefs.openingDurationSec)
                 engineHost.setSimSeeds(prefs.simSeeds)
                 functionWindow.setOpacity(prefs.panelOpacity)
+                waveBanner.setOpacity(prefs.panelOpacity)
             }
         }
         return START_STICKY
@@ -179,6 +185,7 @@ class OverlayForegroundService : Service() {
 
     private fun applyRenderState(state: UiRenderState) {
         functionWindow.render(state)
+        waveBanner.render(state, phaseController.isPanelEnabled())
         pathWindow.setRoutes(state.snapshot?.routes ?: emptyList(), state.showPaths)
     }
 
@@ -263,6 +270,17 @@ class OverlayForegroundService : Service() {
                 phase = OverlayPhase.NORMAL_PREP,
                 round = 7,
                 statusLabel = "R7 休整 (预览)",
+                waveEnemies = listOf(
+                    EnemyPreviewItem("e1", "源石虫", 6),
+                    EnemyPreviewItem("e2", "重装防御者", 2),
+                    EnemyPreviewItem("e3", "悬赏目标", 1, isBounty = true)
+                ),
+                nextWaveRound = 8,
+                nextWaveTypeName = "远程狙击",
+                nextWaveEnemies = listOf(
+                    EnemyPreviewItem("e4", "弩手组长", 4),
+                    EnemyPreviewItem("e5", "帝国炮火先兆者", 2)
+                ),
                 simPredict = SimPredictData(
                     status = "ready",
                     round = 7,
@@ -290,6 +308,7 @@ class OverlayForegroundService : Service() {
         handler.removeCallbacks(tickRunnable)
         LocalVpnService.frameListeners.remove(frameListener)
         controlBall.detach()
+        waveBanner.detach()
         functionWindow.detach()
         pathWindow.detach()
         engineHost.destroy()

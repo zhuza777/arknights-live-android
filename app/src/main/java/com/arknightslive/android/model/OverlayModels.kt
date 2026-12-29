@@ -97,9 +97,13 @@ data class EngineSnapshot(
     val phase: OverlayPhase,
     val round: Int,
     val statusLabel: String,
+    val inDecision: Boolean = false,
     val banPoolNames: List<String> = emptyList(),
     val openingEnemies: List<EnemyPreviewItem> = emptyList(),
     val waveEnemies: List<EnemyPreviewItem> = emptyList(),
+    val nextWaveRound: Int = 0,
+    val nextWaveTypeName: String = "",
+    val nextWaveEnemies: List<EnemyPreviewItem> = emptyList(),
     val roundStacks: List<RoundStackItem> = emptyList(),
     val simPredict: SimPredictData? = null,
     val bossPredict: BossPredictData? = null,
@@ -117,6 +121,10 @@ data class EngineSnapshot(
             val banPool = parseStringList(obj.optJSONArray("banPoolNames"))
             val openingEnemies = parseEnemyList(obj.optJSONArray("openingEnemies"))
             val waveEnemies = parseEnemyList(obj.optJSONArray("waveEnemies"))
+            val nextWaveRound = obj.optInt("nextWaveRound", 0)
+            val nextWaveTypeName = obj.optString("nextWaveTypeName", "")
+            val nextWaveEnemies = parseEnemyList(obj.optJSONArray("nextWaveEnemies"))
+            val inDecision = obj.optBoolean("inDecision", false)
             val roundStacks = parseStackList(obj.optJSONArray("roundStacks"))
             val routes = parseRoutes(obj.optJSONArray("routes"))
 
@@ -180,9 +188,13 @@ data class EngineSnapshot(
                 phase = phase,
                 round = round,
                 statusLabel = statusLabel,
+                inDecision = inDecision,
                 banPoolNames = banPool,
                 openingEnemies = openingEnemies,
                 waveEnemies = waveEnemies,
+                nextWaveRound = nextWaveRound,
+                nextWaveTypeName = nextWaveTypeName,
+                nextWaveEnemies = nextWaveEnemies,
                 roundStacks = roundStacks,
                 simPredict = simPredict,
                 bossPredict = bossPredict,
