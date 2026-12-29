@@ -28,11 +28,19 @@ export interface LiveEngineLike {
   buildSimSnapshot?(opts?: { seat?: number; targetRound?: number }): unknown | null;
 }
 
+export interface SolvedRouteLike {
+  motion?: string;
+  isBounty?: boolean;
+  label?: string;
+  segments: Array<Array<{ row: number; col: number }>>;
+}
+
 export interface RouteSolverFn {
-  (routeData: unknown, state: any, enemyId: string, isBounty: boolean): {
-    segments: Array<Array<{ row: number; col: number }>>;
-    isBounty: boolean;
-  } | null;
+  (
+    routeData: unknown,
+    state: any,
+    target: { enemyId: string; name: string; isBounty?: boolean; round?: number },
+  ): SolvedRouteLike[];
 }
 
 export interface BridgeOptions {
@@ -46,22 +54,35 @@ export interface BridgeOptions {
   decodeBase64?: (b64: string) => Uint8Array;
 }
 
+export function isBossRoundState(state: any, round: number): boolean {
+  if (round <= 0) return false;
+  if (state?.boss?.round === round) return true;
+  const normalMax = Number(state?.enemyPool?.normalMax || 13);
+  return round > normalMax;
+}
+
 export function resolveMobilePhase(state: any): MobileOverlayPhase {
   if (!state) return 'IDLE';
   const round = Number(state.round || 0);
   const rawPhase = String(state.phase || '').toLowerCase();
-  const isBossRound = round === 14 || round === 15;
+  const isBoss = isBossRoundState(state, round);
 
-  if (rawPhase === 'prematch' || (round <= 0 && (state.banPool?.bonds?.length || state.enemyTypes?.length))) {
+  if (
+    rawPhase === 'prematch' ||
+    (round <= 0 &&
+      (state.banPool?.bonds?.length ||
+        state.enemyPool?.types?.length ||
+        state.plannedBosses?.normal))
+  ) {
     return 'OPENING';
   }
   if (round <= 0) return 'IDLE';
 
-  if (rawPhase === 'battle' || rawPhase === 'combat') {
-    return isBossRound ? 'BOSS_COMBAT' : 'NORMAL_COMBAT';
+  if (rawPhase === 'battle' || rawPhase === 'combat' || rawPhase === 'assist') {
+    return isBoss ? 'BOSS_COMBAT' : 'NORMAL_COMBAT';
   }
-  if (rawPhase === 'prep' || rawPhase === 'ready' || rawPhase === 'plan') {
-    return isBossRound ? 'BOSS_PREP' : 'NORMAL_PREP';
+  if (rawPhase === 'prep' || rawPhase === 'ready' || rawPhase === 'plan' || rawPhase === 'waiting') {
+    return isBoss ? 'BOSS_PREP' : 'NORMAL_PREP';
   }
   return 'IDLE';
 }
@@ -173,7 +194,9 @@ export class MobileEngineBridge {
     this.emitSnapshot();
 
     if ((phase === 'NORMAL_PREP' || phase === 'BOSS_PREP') && this.simRunner) {
-      const snap = this.engine.buildSimSnapshot?.({ targetRound: round });
+      const snap =
+        this.engine.buildSimSnapshot?.({ targetRound: round }) ??
+        this.buildFallbackSimSnapshot(state, round);
       if (!snap) return;
 
       if (this.debounceTimer != null) {
@@ -192,6 +215,24 @@ export class MobileEngineBridge {
         this.debounceTimer = setTimeout(dispatch, this.debounceMs);
       }
     }
+  }
+
+  private buildFallbackSimSnapshot(state: any, round: number): Record<string, unknown> | null {
+    const board = Array.isArray(state?.board) ? state.board : [];
+    const actions = Array.isArray(state?.wave?.actions) ? state.wave.actions : [];
+    if (!board.length && !actions.length) return null;
+    return {
+      round,
+      board: board.map((u: any) => ({
+        name: u.name || u.n || '干员',
+        tier: Number(u.tier || u.lv || 3),
+        elite: Boolean(u.golden || u.elite),
+      })),
+      waveActions: actions.map((a: any) => ({
+        id: String(a.id || ''),
+        count: Number(a.count || 1),
+      })),
+    };
   }
 
   private dispatchSim(round: number, isBoss: boolean, simSnap: unknown): void {
@@ -277,54 +318,128 @@ export class MobileEngineBridge {
   }
 
   private extractOpeningEnemies(state: any): Array<Record<string, unknown>> {
-    const list = state.enemyTypes || state.modeEnemies || [];
-    if (!Array.isArray(list)) return [];
-    return list.slice(0, 12).map((e: any) => ({
-      id: String(e.id || e.enemyId || ''),
-      name: String(e.name || e.id || '未知敌人'),
-      count: Number(e.count || 1),
-      isBounty: Boolean(e.isBounty || e.bounty),
-      isBoss: Boolean(e.isBoss || e.boss),
-    }));
+    const out: Array<Record<string, unknown>> = [];
+    const types = state?.enemyPool?.types;
+    if (Array.isArray(types)) {
+      for (const t of types) {
+        if (!t?.name) continue;
+        out.push({
+          id: String(t.code || t.name),
+          name: String(t.name),
+          count: Number(t.max || 1),
+          isBounty: false,
+          isBoss: false,
+        });
+      }
+    }
+    if (state?.plannedBosses?.normal?.name) {
+      out.push({
+        id: String(state.plannedBosses.normal.enemyId || state.plannedBosses.normal.id || 'boss'),
+        name: String(state.plannedBosses.normal.name),
+        count: 1,
+        isBounty: false,
+        isBoss: true,
+      });
+    }
+    if (state?.plannedBosses?.hidden?.name) {
+      out.push({
+        id: String(state.plannedBosses.hidden.enemyId || state.plannedBosses.hidden.id || 'hidden_boss'),
+        name: String(state.plannedBosses.hidden.name),
+        count: 1,
+        isBounty: false,
+        isBoss: true,
+      });
+    }
+    return out;
   }
 
   private extractWaveEnemies(state: any): Array<Record<string, unknown>> {
-    const wave = state.wave?.enemies || state.enemies || [];
-    if (!Array.isArray(wave)) return [];
-    return wave.map((e: any) => ({
-      id: String(e.id || e.enemyId || ''),
-      name: String(e.name || e.id || '敌人'),
-      count: Number(e.count || 1),
-      isBounty: Boolean(e.isBounty || e.extra),
-      isBoss: Boolean(e.isBoss),
-    }));
+    const out: Array<Record<string, unknown>> = [];
+    const actions = state?.wave?.actions;
+    if (Array.isArray(actions)) {
+      for (const a of actions) {
+        const id = String(a.id || a.enemyId || '');
+        if (!id) continue;
+        out.push({
+          id,
+          name: String(a.name || id),
+          count: Number(a.count || 1),
+          isBounty: false,
+          isBoss: Boolean(a.isBoss),
+        });
+      }
+    }
+    const extras = state?.extraEnemies;
+    if (Array.isArray(extras)) {
+      for (const e of extras) {
+        const id = String(e.id || '');
+        if (!id) continue;
+        out.push({
+          id,
+          name: String(e.name || id),
+          count: Number(e.count || 1),
+          isBounty: true,
+          isBoss: false,
+        });
+      }
+    }
+    return out;
   }
 
   private extractRoundStacks(state: any): Array<Record<string, unknown>> {
-    const gains = state.attribution?.roundGains || state.roundLayerGains || [];
-    if (Array.isArray(gains) && gains.length) {
-      return gains.slice(0, 6).map((g: any) => ({
-        id: String(g.id || g.bondId || ''),
-        name: String(g.name || g.id || ''),
-        delta: Number(g.delta || g.gain || 0),
-        total: Number(g.total || g.layers || 0),
-      }));
+    const byId = new Map<string, { id: string; name: string; delta: number; total: number }>();
+    const covenants = Array.isArray(state?.covenants) ? state.covenants : [];
+    const covTotals = new Map<string, { name: string; total: number }>();
+    for (const c of covenants) {
+      if (c?.id) {
+        covTotals.set(String(c.id), {
+          name: String(c.name || c.id),
+          total: Number(c.stackCount ?? 0),
+        });
+      }
     }
-    const bonds = state.bonds || [];
-    if (!Array.isArray(bonds)) return [];
-    return bonds
-      .filter((b: any) => Number(b.delta || b.roundGain || 0) > 0)
+
+    const addGains = (list: any) => {
+      if (!Array.isArray(list)) return;
+      for (const g of list) {
+        const id = String(g.bondId || g.id || '');
+        const delta = Number(g.layers ?? g.delta ?? g.gain ?? 0);
+        if (!id || delta <= 0) continue;
+        const cov = covTotals.get(id);
+        const existing = byId.get(id);
+        if (existing) {
+          existing.delta += delta;
+        } else {
+          byId.set(id, {
+            id,
+            name: String(g.bondName || g.name || cov?.name || id),
+            delta,
+            total: cov?.total ?? Number(g.total ?? 0),
+          });
+        }
+      }
+    };
+
+    addGains(state?.predictedLayers?.prepEnd);
+    addGains(state?.predictedLayers?.prepStart);
+
+    if (byId.size > 0) {
+      return [...byId.values()].slice(0, 6);
+    }
+
+    return covenants
+      .filter((c: any) => c?.active && c?.stack && Number(c.stackCount ?? 0) > 0)
       .slice(0, 6)
-      .map((b: any) => ({
-        id: String(b.id || ''),
-        name: String(b.name || b.id || ''),
-        delta: Number(b.delta || b.roundGain || 0),
-        total: Number(b.layers || b.stack || 0),
+      .map((c: any) => ({
+        id: String(c.id),
+        name: String(c.name || c.id),
+        delta: 0,
+        total: Number(c.stackCount ?? 0),
       }));
   }
 
   private extractBossDamageBar(state: any, round: number): Record<string, unknown> | null {
-    if (round !== 14 && round !== 15) return null;
+    if (!isBossRoundState(state, round)) return null;
     const dmgArr = Array.isArray(state.damage) ? state.damage : [];
     const cur = dmgArr.find((d: any) => d.round === round);
     if (!cur) return null;
@@ -348,26 +463,37 @@ export class MobileEngineBridge {
   ): Array<Record<string, unknown>> {
     if (!this.solveRoute || !this.routeData || !waveEnemies.length) return [];
     const out: Array<Record<string, unknown>> = [];
-    const seen = new Set<string>();
+    const seenGeom = new Set<string>();
     for (const enemy of waveEnemies) {
       const id = String(enemy.id || '');
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
+      const name = String(enemy.name || id);
+      if (!id) continue;
       const isBounty = Boolean(enemy.isBounty);
-      const solved = this.solveRoute(this.routeData, state, id, isBounty);
-      if (!solved || !Array.isArray(solved.segments)) continue;
-      for (const seg of solved.segments) {
-        if (seg.length < 2) continue;
-        const points = seg.map((pt) => ({
-          u: Math.max(0, Math.min(1, (pt.col - 2) / 9)),
-          v: Math.max(0, Math.min(1, (5 - pt.row) / 4)),
-        }));
-        out.push({
-          enemyId: id,
-          enemyName: String(enemy.name || id),
-          isBounty,
-          points,
-        });
+      const solvedList = this.solveRoute(this.routeData, state, {
+        enemyId: id,
+        name,
+        isBounty,
+        round: Number(state.round || 0),
+      });
+      if (!Array.isArray(solvedList)) continue;
+      for (const solved of solvedList) {
+        if (!Array.isArray(solved?.segments)) continue;
+        for (const seg of solved.segments) {
+          if (!Array.isArray(seg) || seg.length < 2) continue;
+          const points = seg.map((pt) => ({
+            u: Math.max(0, Math.min(1, (pt.col - 2) / 9)),
+            v: Math.max(0, Math.min(1, (5 - pt.row) / 4)),
+          }));
+          const key = `${isBounty ? 'B' : 'N'}:${points.map((p) => `${p.u.toFixed(2)},${p.v.toFixed(2)}`).join('|')}`;
+          if (seenGeom.has(key)) continue;
+          seenGeom.add(key);
+          out.push({
+            enemyId: id,
+            enemyName: name,
+            isBounty,
+            points,
+          });
+        }
       }
     }
     return out;

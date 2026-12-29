@@ -5,7 +5,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -42,6 +45,12 @@ class EngineWebViewHost(
             wv.settings.domStorageEnabled = true
             wv.settings.allowFileAccess = false
             wv.addJavascriptInterface(JsBridge(), "AndroidBridge")
+            wv.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
+                    Log.d("ArknightsEngine", "[JS ${cm.messageLevel()}] ${cm.message()}")
+                    return true
+                }
+            }
             wv.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView,
@@ -96,6 +105,7 @@ class EngineWebViewHost(
     private inner class JsBridge {
         @JavascriptInterface
         fun onEngineReady() {
+            Log.i("ArknightsEngine", "Mobile LiveEngine ready")
             mainHandler.post {
                 ready = true
                 val wv = webView
@@ -115,6 +125,7 @@ class EngineWebViewHost(
 
         @JavascriptInterface
         fun onEngineError(msg: String) {
+            Log.e("ArknightsEngine", "Engine error: $msg")
             mainHandler.post { onError(msg) }
         }
     }
