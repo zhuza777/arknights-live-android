@@ -121,6 +121,10 @@ export class MobileEngineBridge {
   private lastBossPredict: Record<string, unknown> | null = null;
   private lastSimRound = -1;
   private lastSimFingerprint = '';
+  private lastRouteCacheKey = '';
+  private cachedRoutes: Array<Record<string, unknown>> = [];
+  private lastEmittedJson = '';
+  private lastBossCombatEmitMs = 0;
 
   constructor(opts: BridgeOptions) {
     this.engine = opts.engine;
@@ -128,7 +132,7 @@ export class MobileEngineBridge {
     this.solveRoute = opts.solveRoute;
     this.simRunner = opts.simRunner;
     this.onUpdate = opts.onUpdate;
-    this.debounceMs = opts.debounceMs ?? 400;
+    this.debounceMs = opts.debounceMs ?? 900;
     this.simSeeds = opts.simSeeds ?? 12;
     this.decodeB64 =
       opts.decodeBase64 ??
@@ -161,7 +165,11 @@ export class MobileEngineBridge {
     this.lastBossPredict = null;
     this.lastSimRound = -1;
     this.lastSimFingerprint = '';
-    this.emitSnapshot();
+    this.lastRouteCacheKey = '';
+    this.cachedRoutes = [];
+    this.lastEmittedJson = '';
+    this.lastBossCombatEmitMs = 0;
+    this.emitSnapshot(true);
   }
 
   private cancelPendingSim(): void {
@@ -304,25 +312,32 @@ export class MobileEngineBridge {
       });
   }
 
-  private emitSnapshot(): void {
+  private emitSnapshot(force = false): void {
     const state = this.engine.current ?? {};
     const phase = resolveMobilePhase(state);
     const round = Number(state.round || 0);
 
-    const banPoolNames: string[] = Array.isArray(state.banPool?.bonds)
-      ? state.banPool.bonds.map((b: any) => String(b.name || b.id || '')).filter(Boolean)
-      : [];
+    // Throttle high-frequency combat updates to max 2 Hz to save CPU & battery
+    if (!force && phase === 'BOSS_COMBAT') {
+      const now = Date.now();
+      if (now - this.lastBossCombatEmitMs < 500) return;
+      this.lastBossCombatEmitMs = now;
+    }
 
     const openingEnemies = this.extractOpeningEnemies(state);
     const waveEnemies = this.extractWaveEnemies(state);
     const nextWave = this.extractNextWave(state, round);
     const matchWavePlan = this.extractMatchWavePlan(state);
     const roundStacks = this.extractRoundStacks(state);
-    const routes = this.extractRoutes(state, waveEnemies);
+    // Skip pathfinding completely during combat/idle; cache by (round, mapId, wave) in prep
+    const routes =
+      phase === 'NORMAL_PREP' || phase === 'BOSS_PREP'
+        ? this.extractRoutesCached(state, round, waveEnemies)
+        : [];
     const bossDamageBar = this.extractBossDamageBar(state, round);
     const inDecision = Boolean(state.decision && !state.decision.picked);
 
-    this.onUpdate({
+    const payload = {
       phase,
       round,
       statusLabel: buildStatusLabel(phase, round),
@@ -339,7 +354,29 @@ export class MobileEngineBridge {
       bossPredict: this.lastBossPredict,
       bossDamageBar,
       routes,
-    });
+    };
+
+    const json = JSON.stringify(payload);
+    if (!force && json === this.lastEmittedJson) {
+      return;
+    }
+    this.lastEmittedJson = json;
+    this.onUpdate(payload);
+  }
+
+  private extractRoutesCached(
+    state: any,
+    round: number,
+    waveEnemies: Array<Record<string, unknown>>,
+  ): Array<Record<string, unknown>> {
+    const mapId = String(state?.mapId || '');
+    const key = `${round}|${mapId}|${waveEnemies.map((e) => `${e.id}:${e.isBounty ? 1 : 0}`).join(',')}`;
+    if (key === this.lastRouteCacheKey) {
+      return this.cachedRoutes;
+    }
+    this.lastRouteCacheKey = key;
+    this.cachedRoutes = this.extractRoutes(state, waveEnemies);
+    return this.cachedRoutes;
   }
 
   private extractOpeningEnemies(state: any): Array<Record<string, unknown>> {

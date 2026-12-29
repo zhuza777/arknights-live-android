@@ -40,14 +40,16 @@ class TunForwarder(
     init {
         rtoScheduler.scheduleWithFixedDelay(
             {
-                if (!running.get()) return@scheduleWithFixedDelay
+                if (!running.get() || tcpSessions.isEmpty()) return@scheduleWithFixedDelay
                 val now = System.currentTimeMillis()
                 for (session in tcpSessions.values) {
-                    session.retransmitExpired(now)
+                    if (session.hasUnackedData()) {
+                        session.retransmitExpired(now)
+                    }
                 }
             },
-            350L,
-            350L,
+            600L,
+            600L,
             TimeUnit.MILLISECONDS
         )
     }
@@ -198,6 +200,8 @@ class TunForwarder(
             )
             writeTun(pkt)
         }
+
+        fun hasUnackedData(): Boolean = !closed.get() && synAckSent && sendWindow.inFlightBytes() > 0
 
         fun retransmitExpired(nowMs: Long) {
             if (closed.get() || !synAckSent) return

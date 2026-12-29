@@ -44,10 +44,17 @@ class OverlayForegroundService : Service() {
     private lateinit var engineHost: EngineWebViewHost
 
     private val handler = Handler(Looper.getMainLooper())
+    private var lastRenderState: UiRenderState? = null
+    private var tickScheduled = false
     private val tickRunnable = object : Runnable {
         override fun run() {
-            applyRenderState(phaseController.onTick(System.currentTimeMillis()))
-            handler.postDelayed(this, 500L)
+            tickScheduled = false
+            val state = phaseController.onTick(System.currentTimeMillis())
+            applyRenderState(state)
+            if (state.snapshot?.phase == OverlayPhase.OPENING && state.openingRemainSec > 0) {
+                tickScheduled = true
+                handler.postDelayed(this, 1000L)
+            }
         }
     }
 
@@ -157,7 +164,6 @@ class OverlayForegroundService : Service() {
         matchEnemiesWindow.attach()
         controlBall.attach()
         LocalVpnService.frameListeners.add(frameListener)
-        handler.postDelayed(tickRunnable, 500L)
         isRunning = true
     }
 
@@ -192,12 +198,22 @@ class OverlayForegroundService : Service() {
     }
 
     private fun applyRenderState(state: UiRenderState) {
+        if (state == lastRenderState) return
+        lastRenderState = state
+
         functionWindow.render(state)
         waveBanner.render(state, phaseController.isPanelEnabled())
         pathWindow.setRoutes(state.snapshot?.routes ?: emptyList(), state.showPaths)
+
         val snap = state.snapshot
         if (snap != null && snap.matchWavePlan.isNotEmpty()) {
             matchEnemiesWindow.updatePlan(snap.matchWavePlan, snap.round, prefs.openingDurationSec)
+        }
+
+        // Only run 1s timer during OPENING countdown; zero periodic wakeups otherwise
+        if (snap?.phase == OverlayPhase.OPENING && state.openingRemainSec > 0 && !tickScheduled) {
+            tickScheduled = true
+            handler.postDelayed(tickRunnable, 1000L)
         }
     }
 

@@ -71,10 +71,13 @@ class PathOverlayWindow(
     }
 
     fun setRoutes(newRoutes: List<RoutePolyline>, shouldShow: Boolean) {
+        if (newRoutes == routes && shouldShow == visible) return
         routes = newRoutes
         visible = shouldShow
         updateVisibility()
-        overlayView.invalidate()
+        if (calibrating || (visible && routes.isNotEmpty())) {
+            overlayView.invalidate()
+        }
     }
 
     fun setCalibrationMode(enabled: Boolean) {

@@ -39,7 +39,8 @@ const DATA_FILES = [
 ];
 
 function createRealStrongholdSimRunner(): SimRunner {
-  const POOL_SIZE = 3;
+  // 2 workers balances speed (~1.5-2.5s for 10 runs) with lower mobile RAM & thermal load
+  const POOL_SIZE = 2;
   const workers = Array.from(
     { length: POOL_SIZE },
     () => new Worker(new URL('./real-sim-worker.ts', import.meta.url), { type: 'module' }),
@@ -258,7 +259,7 @@ async function bootstrap(): Promise<void> {
         return solveRoutesForEnemy(rd, st, target, cells as any) as any;
       },
       simRunner: createRealStrongholdSimRunner(),
-      debounceMs: 400,
+      debounceMs: 900,
       simSeeds: 10,
       decodeBase64,
       onUpdate: (snapshot) => {

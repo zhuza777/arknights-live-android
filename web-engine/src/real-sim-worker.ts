@@ -110,7 +110,13 @@ async function ensureInit(): Promise<void> {
   await initPromise;
 }
 
-function runSingleBattle(spec: any, seed: number, ds: any, players: string[]) {
+function runSingleBattle(
+  spec: any,
+  seed: number,
+  ds: any,
+  players: string[],
+  isCancelled: () => boolean,
+) {
   const seededSpec = { ...spec, seed };
   const battle = specMod.createBattleFromSpec(seededSpec, ds, {
     recordEvents: false,
@@ -137,7 +143,7 @@ function runSingleBattle(spec: any, seed: number, ds: any, players: string[]) {
   });
   const job = new fieldsMod.HeadlessJob(battle, { players });
   while (!job.run(4)) {
-    // advance 4s of 30Hz sim ticks per batch
+    if (isCancelled()) return null;
   }
   const out = job.output();
   return { out, leakEvents, deathEvents, reason: battle.reason };
@@ -286,7 +292,14 @@ async function handleRun(msg: {
 
   for (let i = 0; i < seedList.length; i++) {
     if (cancelledIds.has(msg.id)) return;
-    const { out, leakEvents, deathEvents, reason } = runSingleBattle(spec, seedList[i], ctx.ds, [playerId]);
+    if (i > 0) {
+      // Brief thermal yield between runs so mobile CPU & game UI stay cool and responsive
+      await new Promise((r) => setTimeout(r, 8));
+      if (cancelledIds.has(msg.id)) return;
+    }
+    const runRes = runSingleBattle(spec, seedList[i], ctx.ds, [playerId], () => cancelledIds.has(msg.id));
+    if (!runRes) return;
+    const { out, leakEvents, deathEvents, reason } = runRes;
     const pp = out?.result?.perPlayer?.[playerId];
     const counted = (pp?.leaked || []).filter((l: any) => l && l.counted !== false);
     leaksList.push(counted.length);
