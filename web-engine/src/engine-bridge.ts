@@ -397,10 +397,12 @@ export class MobileEngineBridge {
       }
     }
     const extras = state?.extraEnemies;
+    const seenBountyIds = new Set<string>();
     if (Array.isArray(extras)) {
       for (const e of extras) {
         const id = String(e.id || '');
         if (!id) continue;
+        seenBountyIds.add(id);
         out.push({
           id,
           name: String(e.name || id),
@@ -409,6 +411,21 @@ export class MobileEngineBridge {
           isBoss: false,
         });
       }
+    }
+    const activeBounty = state?.bounty;
+    if (
+      activeBounty &&
+      Number(activeBounty.until || 0) >= Number(state?.round || 0) &&
+      activeBounty.enemyId &&
+      !seenBountyIds.has(String(activeBounty.enemyId))
+    ) {
+      out.push({
+        id: String(activeBounty.enemyId),
+        name: String(activeBounty.name || activeBounty.enemyId),
+        count: Number(activeBounty.count || 1),
+        isBounty: true,
+        isBoss: false,
+      });
     }
     return out;
   }
@@ -492,6 +509,16 @@ export class MobileEngineBridge {
         isBounty: false,
         isBoss: Boolean(e.isBoss),
       }));
+      const activeBounty = state?.bounty;
+      if (activeBounty && Number(activeBounty.until || 0) >= targetRound && activeBounty.enemyId) {
+        mapped.push({
+          id: String(activeBounty.enemyId),
+          name: String(activeBounty.name || activeBounty.enemyId),
+          count: Number(activeBounty.count || 1),
+          isBounty: true,
+          isBoss: false,
+        });
+      }
       return {
         round: targetRound,
         typeName: String(next.enemyTypeName || ''),
