@@ -1,7 +1,11 @@
 import { Buffer } from 'buffer';
 
+const g = globalThis as Record<string, unknown>;
+if (!g.Buffer) {
+  g.Buffer = Buffer;
+}
+
 export function installBufferPolyfill(): void {
-  const g = globalThis as Record<string, unknown>;
   if (!g.Buffer) {
     g.Buffer = Buffer;
   }
