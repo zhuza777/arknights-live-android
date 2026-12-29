@@ -33,6 +33,8 @@ class TunForwarder(
     private val tcpSessions = ConcurrentHashMap<String, TcpSession>()
     private val udpSockets = ConcurrentHashMap<String, DatagramSocket>()
 
+    private val frameCounter = AtomicLong(0)
+
     private inner class TcpSession(
         val key: String,
         val clientIp: ByteArray,
@@ -90,6 +92,10 @@ class TunForwarder(
                         if (s2cSlicer != null) {
                             val now = System.currentTimeMillis()
                             for (frame in s2cSlicer.feed(chunk, now)) {
+                                val nFrame = frameCounter.incrementAndGet()
+                                if (nFrame <= 15L || nFrame % 25L == 0L) {
+                                    Log.i(TAG, "Frame #$nFrame s2c port=$serverPort msg=${frame.msg} len=${frame.payload.size}")
+                                }
                                 onFrame(frame)
                             }
                         }
@@ -180,6 +186,10 @@ class TunForwarder(
                     if (c2sSlicer != null) {
                         val now = System.currentTimeMillis()
                         for (frame in c2sSlicer.feed(ordered, now)) {
+                            val nFrame = frameCounter.incrementAndGet()
+                            if (nFrame <= 15L || nFrame % 25L == 0L) {
+                                Log.i(TAG, "Frame #$nFrame c2s port=$serverPort msg=${frame.msg} len=${frame.payload.size}")
+                            }
                             onFrame(frame)
                         }
                     }

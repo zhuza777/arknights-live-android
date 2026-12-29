@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnStartStop.setOnClickListener {
-            if (OverlayForegroundService.isRunning || LocalVpnService.isRunning) {
+            if (LocalVpnService.isRunning) {
                 stopAssistantServices()
             } else {
                 requestStartAssistant()
@@ -217,9 +217,15 @@ class MainActivity : AppCompatActivity() {
         binding.tvNotifPerm.text = if (notifGranted) "2. 通知权限：已开启 ✓" else "2. 通知权限：未开启"
         binding.btnGrantNotif.isEnabled = !notifGranted
 
-        val running = OverlayForegroundService.isRunning || LocalVpnService.isRunning
-        binding.btnStartStop.text = if (running) "停止实时助手" else "开启实时助手（本地抓包 + 悬浮窗）"
-        binding.btnStartStop.setBackgroundColor(if (running) 0xFFE11D48.toInt() else 0xFF0284C7.toInt())
+        val vpnOn = LocalVpnService.isRunning
+        val overlayOn = OverlayForegroundService.isRunning
+        binding.btnStartStop.text = if (vpnOn) "停止实时助手（抓包运行中）" else "开启实时助手（本地抓包 + 悬浮窗）"
+        binding.btnStartStop.setBackgroundColor(if (vpnOn) 0xFFE11D48.toInt() else 0xFF0284C7.toInt())
+        binding.tvLiveStatus.text = when {
+            vpnOn && overlayOn -> "状态：本地抓包 VPN ✓ · 悬浮窗 ✓（等待进入卫戍协议）"
+            overlayOn && !vpnOn -> "状态：仅预览悬浮窗（未开启本地抓包 VPN！请点下方蓝色按钮开启）"
+            else -> "状态：未启动"
+        }
 
         val presetName = when (prefs.simSeeds) {
             8 -> "省电 (8 种子)"

@@ -61,12 +61,12 @@ class BoardCalibrationStore(context: Context) {
 
         fun defaultQuadForBucket(bucket: String): BoardQuad {
             return when (bucket) {
-                // Samsung Tab S9 (2560x1600, 16:10)
+                // Samsung Tab S9 (2560x1600, 16:10) calibrated against live Stronghold Protocol screenshot
                 "16_10" -> BoardQuad(
-                    tlX = 0.275f, tlY = 0.215f,
-                    trX = 0.785f, trY = 0.215f,
-                    brX = 0.805f, brY = 0.555f,
-                    blX = 0.250f, blY = 0.555f
+                    tlX = 0.255f, tlY = 0.205f,
+                    trX = 0.905f, trY = 0.205f,
+                    brX = 0.945f, brY = 0.560f,
+                    blX = 0.220f, blY = 0.560f
                 )
                 "4_3" -> BoardQuad(
                     tlX = 0.240f, tlY = 0.240f,

@@ -89,7 +89,24 @@ class OverlayForegroundService : Service() {
             },
             onTogglePanel = {
                 val next = !phaseController.isPanelEnabled()
-                applyRenderState(phaseController.setPanelEnabled(next))
+                var renderState = phaseController.setPanelEnabled(next)
+                if (next && !renderState.showPanel) {
+                    val vpnMsg = if (LocalVpnService.isRunning) {
+                        "本地抓包 VPN 已开启 · 等待进入卫戍协议对局"
+                    } else {
+                        "本地抓包 VPN 未开启 · 请回助手主界面点「开启实时助手」"
+                    }
+                    renderState = phaseController.onSnapshot(
+                        EngineSnapshot(
+                            phase = OverlayPhase.OPENING,
+                            round = 0,
+                            statusLabel = if (LocalVpnService.isRunning) "监听中" else "未开启抓包",
+                            banPoolNames = listOf(vpnMsg)
+                        ),
+                        System.currentTimeMillis()
+                    )
+                }
+                applyRenderState(renderState)
                 next
             },
             onToggleCalibration = {
