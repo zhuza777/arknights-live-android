@@ -40,6 +40,7 @@ class FunctionOverlayWindow(
     private val sectionNormalPrep: LinearLayout = rootView.findViewById(R.id.sectionNormalPrep)
     private val tvSimRisk: TextView = rootView.findViewById(R.id.tvSimRisk)
     private val tvBountyStatus: TextView = rootView.findViewById(R.id.tvBountyStatus)
+    private val tvDiagnosis: TextView = rootView.findViewById(R.id.tvDiagnosis)
     private val tvSimDeaths: TextView = rootView.findViewById(R.id.tvSimDeaths)
     private val tvRoundStacks: TextView = rootView.findViewById(R.id.tvRoundStacks)
 
@@ -164,16 +165,29 @@ class FunctionOverlayWindow(
                 val sim = snap.simPredict
                 if (sim == null || sim.status == "idle") {
                     tvSimRisk.text = "等待布阵推演…"
+                    tvSimRisk.setTextColor(0xFF38BDF8.toInt())
                     tvBountyStatus.visibility = View.GONE
+                    tvDiagnosis.visibility = View.GONE
                     tvSimDeaths.text = "部署干员后自动计算漏怪风险与阵亡率"
                 } else if (sim.status == "running") {
                     tvSimRisk.text = "正在推演 (${sim.seeds} 遍)…"
+                    tvSimRisk.setTextColor(0xFF38BDF8.toInt())
                     tvBountyStatus.visibility = View.GONE
+                    tvDiagnosis.visibility = View.GONE
                     tvSimDeaths.text = ""
                 } else {
                     val leakPct = (sim.leakProb * 100.0).roundToInt()
                     val clearPct = (sim.clearProb * 100.0).roundToInt()
-                    tvSimRisk.text = "漏怪风险 ${leakPct}% · 通关 ${clearPct}%"
+                    if (leakPct == 0) {
+                        tvSimRisk.text = "0 漏 · 通关 100% (${sim.seeds}遍)"
+                        tvSimRisk.setTextColor(0xFF22C55E.toInt())
+                    } else {
+                        val leakStr = String.format(Locale.US, "%.1f", sim.meanLeaks)
+                        tvSimRisk.text = "均漏 ${leakStr} 只 · 风险 ${leakPct}% (通关 ${clearPct}%)"
+                        tvSimRisk.setTextColor(
+                            if (leakPct <= 30) 0xFFFBBF24.toInt() else 0xFFFB7185.toInt()
+                        )
+                    }
                     if (sim.bountyText.isNotEmpty()) {
                         tvBountyStatus.visibility = View.VISIBLE
                         tvBountyStatus.text = sim.bountyText
@@ -182,6 +196,12 @@ class FunctionOverlayWindow(
                         )
                     } else {
                         tvBountyStatus.visibility = View.GONE
+                    }
+                    if (sim.diagnosis.isNotEmpty()) {
+                        tvDiagnosis.visibility = View.VISIBLE
+                        tvDiagnosis.text = sim.diagnosis
+                    } else {
+                        tvDiagnosis.visibility = View.GONE
                     }
                     tvSimDeaths.text = if (sim.topDeaths.isEmpty()) {
                         "关键阵亡率：稳定（${sim.summary.ifEmpty { "无高危干员" }}）"

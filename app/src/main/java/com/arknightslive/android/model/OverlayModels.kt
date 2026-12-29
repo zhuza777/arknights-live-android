@@ -35,6 +35,7 @@ data class SimPredictData(
     val meanLeaks: Double,
     val topDeaths: List<SimDeathStat> = emptyList(),
     val summary: String = "",
+    val diagnosis: String = "",
     val bountyText: String = "",
     val bountySecure: Boolean = false
 )
@@ -166,6 +167,7 @@ data class EngineSnapshot(
                     meanLeaks = s.optDouble("meanLeaks", 0.0),
                     topDeaths = deaths,
                     summary = s.optString("summary", ""),
+                    diagnosis = s.optString("diagnosis", ""),
                     bountyText = s.optString("bountyText", ""),
                     bountySecure = s.optBoolean("bountySecure", false)
                 )

@@ -109,6 +109,7 @@ function createRealStrongholdSimRunner(): SimRunner {
       let clearCount = 0;
       let totalLeaks = 0;
       let allBountyCollected = 0;
+      let diagnosisText = '';
       const bountyById = new Map<string, { name: string; coin: number; collected: number }>();
       const deadByName = new Map<string, { name: string; elite: boolean; dead: number }>();
 
@@ -123,6 +124,9 @@ function createRealStrongholdSimRunner(): SimRunner {
         clearCount += Number(rc.clearCount || 0);
         totalLeaks += Number(rc.totalLeaks || 0);
         allBountyCollected += Number(rc.allBountyCollected || 0);
+        if (!diagnosisText && rc.sampleDiagnosis) {
+          diagnosisText = String(rc.sampleDiagnosis);
+        }
         for (const b of rc.bountyItems || []) {
           const cur = bountyById.get(b.id) ?? { name: String(b.name || '悬赏'), coin: Number(b.coin || 0), collected: 0 };
           cur.collected += Number(b.collected || 0);
@@ -185,6 +189,7 @@ function createRealStrongholdSimRunner(): SimRunner {
           meanLeaks: Number(meanLeaks.toFixed(2)),
           topDeaths,
           summary,
+          diagnosis: diagnosisText,
           bountyText,
           bountySecure,
         },

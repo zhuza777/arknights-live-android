@@ -116,11 +116,59 @@ function runSingleBattle(spec: any, seed: number, ds: any, players: string[]) {
     recordEvents: false,
     logger: QUIET_LOGGER,
   });
+  const leakEvents: Array<{ name: string; sr: number; fly: boolean }> = [];
+  const deathEvents: Array<{ name: string; time: number; r: number }> = [];
+  battle.on?.('enemyLeak', ({ enemy: e }: any) => {
+    if (!e || e.counted === false) return;
+    leakEvents.push({
+      name: String(e.name || e.defId || '敌人'),
+      sr: Math.round(Number(e.spawnY ?? 10)),
+      fly: Boolean(e.motion === 'FLY' || e.isFlying),
+    });
+  });
+  battle.on?.('unitDeath', ({ unit: u }: any) => {
+    if (u?.kind === 'op') {
+      deathEvents.push({
+        name: String(u.name || u.defId || '干员'),
+        time: Number(battle.time || 0),
+        r: Number(u.homeR ?? u.tileR ?? 10),
+      });
+    }
+  });
   const job = new fieldsMod.HeadlessJob(battle, { players });
   while (!job.run(4)) {
     // advance 4s of 30Hz sim ticks per batch
   }
-  return job.output();
+  const out = job.output();
+  return { out, leakEvents, deathEvents, reason: battle.reason };
+}
+
+function buildShortDiagnosis(
+  leakEvents: Array<{ name: string; sr: number; fly: boolean }>,
+  deathEvents: Array<{ name: string; time: number; r: number }>,
+  reason: string,
+): string {
+  if (!leakEvents.length && reason === 'timeout') {
+    return '战斗超时未清完';
+  }
+  if (!leakEvents.length) return '';
+
+  const counts = new Map<string, { name: string; count: number; fly: boolean; srSum: number }>();
+  for (const l of leakEvents) {
+    const cur = counts.get(l.name) ?? { name: l.name, count: 0, fly: l.fly, srSum: 0 };
+    cur.count += 1;
+    cur.srSum += l.sr;
+    counts.set(l.name, cur);
+  }
+  const top = [...counts.values()].sort((a, b) => b.count - a.count)[0];
+  if (!top) return '';
+
+  const avgSr = top.srSum / top.count;
+  // Stronghold board rows: r0 = 9..12 (12=top lane, 9=bottom lane)
+  const lane = top.fly ? '防空不足' : avgSr >= 11 ? '上路被突破' : avgSr <= 9.6 ? '下路被突破' : '中路被突破';
+  const deadNames = [...new Set(deathEvents.map((d) => d.name))].slice(0, 2);
+  const deadPart = deadNames.length ? ` · ${deadNames.join('/')}阵亡` : '';
+  return `${lane}${deadPart}（主漏：${top.name}）`;
 }
 
 function missedKill(b: any, pp: any, unspawned: any, spawns: any[]): boolean {
@@ -234,13 +282,18 @@ async function handleRun(msg: {
     collected: 0,
   }));
   let allBountyCollected = 0;
+  let sampleDiagnosis = '';
 
   for (let i = 0; i < seedList.length; i++) {
     if (cancelledIds.has(msg.id)) return;
-    const out = runSingleBattle(spec, seedList[i], ctx.ds, [playerId]);
+    const { out, leakEvents, deathEvents, reason } = runSingleBattle(spec, seedList[i], ctx.ds, [playerId]);
     const pp = out?.result?.perPlayer?.[playerId];
     const counted = (pp?.leaked || []).filter((l: any) => l && l.counted !== false);
     leaksList.push(counted.length);
+
+    if (!sampleDiagnosis && (counted.length > 0 || reason === 'timeout')) {
+      sampleDiagnosis = buildShortDiagnosis(leakEvents, deathEvents, reason);
+    }
 
     if (bountyItems.length > 0 && pp) {
       let missedAny = false;
@@ -322,6 +375,7 @@ async function handleRun(msg: {
       clearCount,
       totalLeaks: leaksList.reduce((a, b) => a + b, 0),
       unitDeadList: [...unitDeadCounts.values()],
+      sampleDiagnosis,
       allBountyCollected,
       bountyItems: bountyItems.map((b: any) => ({
         id: b.id,

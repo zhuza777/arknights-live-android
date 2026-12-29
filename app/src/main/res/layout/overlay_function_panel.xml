@@ -108,6 +108,16 @@
                 android:visibility="gone" />
 
             <TextView
+                android:id="@+id/tvDiagnosis"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:textColor="#FECDD3"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/tvSimDeaths"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
