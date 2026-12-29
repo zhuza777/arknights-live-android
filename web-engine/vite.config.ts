@@ -12,15 +12,23 @@ export default defineConfig({
     alias: {
       '@upstream-engine': path.join(upstreamRoot, 'src/engine'),
       '@upstream-shared': path.join(upstreamRoot, 'ui/shared'),
+      '@upstream-scripts': path.join(upstreamRoot, 'scripts'),
+      '@stronghold-sim': path.join(upstreamRoot, 'vendor/stronghold-sim'),
       'node:fs': path.join(__dirname, 'src/vfs-shim.ts'),
       'node:path': path.join(__dirname, 'src/vfs-path-shim.ts'),
+      'node:url': path.join(__dirname, 'src/vfs-url-shim.ts'),
+      'node:timers/promises': path.join(__dirname, 'src/vfs-timers-shim.ts'),
       'fs': path.join(__dirname, 'src/vfs-shim.ts'),
       'path': path.join(__dirname, 'src/vfs-path-shim.ts'),
+      'url': path.join(__dirname, 'src/vfs-url-shim.ts'),
       'buffer': 'buffer/'
     }
   },
   define: {
     'process.env': '{}'
+  },
+  worker: {
+    format: 'es'
   },
   build: {
     outDir: path.resolve(__dirname, '../app/src/main/assets/engine'),

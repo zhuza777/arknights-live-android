@@ -194,9 +194,7 @@ export class MobileEngineBridge {
     this.emitSnapshot();
 
     if ((phase === 'NORMAL_PREP' || phase === 'BOSS_PREP') && this.simRunner) {
-      const snap =
-        this.engine.buildSimSnapshot?.({ targetRound: round }) ??
-        this.buildFallbackSimSnapshot(state, round);
+      const snap = this.engine.buildSimSnapshot?.({ targetRound: round });
       if (!snap) return;
 
       if (this.debounceTimer != null) {

@@ -1,6 +1,5 @@
-import { installBufferPolyfill, decodeBase64 } from './buffer-polyfill';
-installBufferPolyfill();
-
+import './buffer-polyfill';
+import { decodeBase64 } from './buffer-polyfill';
 import { registerVirtualFile } from './vfs-shim';
 import { loadChessData } from '@upstream-engine/chess';
 import { LiveEngine } from '@upstream-engine/engine';
@@ -39,84 +38,50 @@ const DATA_FILES = [
   'versions.json',
 ];
 
-function createMobileSimRunner(): SimRunner {
+function createRealStrongholdSimRunner(): SimRunner {
+  const worker = new Worker(new URL('./real-sim-worker.ts', import.meta.url), { type: 'module' });
+  const pending = new Map<number, (val: any) => void>();
+
+  worker.onmessage = (ev: MessageEvent) => {
+    const msg = ev.data;
+    const resolve = pending.get(msg?.id);
+    if (!resolve) return;
+    pending.delete(msg.id);
+    if (msg.result) {
+      resolve(msg.result);
+    } else {
+      console.warn('[StrongholdSim] worker returned error:', msg?.error);
+      resolve({});
+    }
+  };
+
+  worker.onerror = (err) => {
+    console.error('[StrongholdSim] worker error:', err.message);
+    for (const resolve of pending.values()) resolve({});
+    pending.clear();
+  };
+
   return {
-    async run(req) {
-      const snap = (req.snapshot || {}) as any;
-      const units = Array.isArray(snap.board) ? snap.board : [];
-      const waveActions = Array.isArray(snap.waveActions) ? snap.waveActions : [];
-      const totalEnemies = waveActions.reduce((acc: number, a: any) => acc + Number(a.count || 1), 0);
-
-      const totalUnitPower = units.reduce((acc: number, u: any) => {
-        const tier = Number(u.tier || u.lv || 3);
-        const eliteMul = u.elite || u.isGolden || u.golden ? 1.85 : 1.0;
-        const equipMul = 1 + (Array.isArray(u.equips) ? u.equips.length * 0.18 : 0);
-        return acc + tier * 13000 * eliteMul * equipMul;
-      }, 0);
-
-      const enemyThreat = Math.max(1, totalEnemies * 11500 + req.round * 14000);
-
-      if (req.isBoss) {
-        const baseDmg = Math.round(totalUnitPower * (req.round >= 15 ? 4.2 : 3.4));
-        const minDamage = Math.round(baseDmg * 0.88);
-        const maxDamage = Math.round(baseDmg * 1.14);
-        const bossHp = req.round >= 15 ? 4500000 : 3000000;
-        const hpSharePct = Math.min(100, Number(((baseDmg / bossHp) * 100).toFixed(1)));
-        return {
-          bossPredict: {
-            status: 'ready',
-            round: req.round,
-            minDamage,
-            maxDamage,
-            meanDamage: baseDmg,
-            hpSharePct,
-            capWarn27w: units.some((u: any) => Number(u.tier || u.lv || 0) >= 6 && (u.elite || u.isGolden || u.golden)) ? 1 : 0,
-            capWarn30w: 0,
-            deadWarnNames: [],
-          },
-        };
-      }
-
-      if (!units.length) {
-        return {
-          simPredict: {
-            status: 'ready',
-            round: req.round,
-            seeds: req.seeds,
-            clearProb: 0,
-            leakProb: 1,
-            meanLeaks: Math.max(1, totalEnemies),
-            topDeaths: [],
-            summary: '尚未部署干员',
-          },
-        };
-      }
-
-      const ratio = totalUnitPower / enemyThreat;
-      const clearProb = Math.max(0.05, Math.min(0.99, 1 / (1 + Math.exp(-(ratio - 0.95) * 3.0))));
-      const leakProb = Number((1 - clearProb).toFixed(3));
-      const meanLeaks = Number((leakProb * Math.max(1, totalEnemies * 0.3)).toFixed(2));
-      const topDeaths =
-        leakProb > 0.25
-          ? units.slice(0, 2).map((u: any) => ({
-              name: String(u.name || u.n || '前排干员'),
-              deadRate: Number(Math.min(0.95, leakProb * 0.85).toFixed(2)),
-              elite: Boolean(u.elite || u.isGolden || u.golden),
-            }))
-          : [];
-
-      return {
-        simPredict: {
-          status: 'ready',
+    run(req) {
+      return new Promise((resolve) => {
+        pending.set(req.id, resolve);
+        worker.postMessage({
+          cmd: 'run',
+          id: req.id,
           round: req.round,
+          isBoss: req.isBoss,
           seeds: req.seeds,
-          clearProb: Number(clearProb.toFixed(3)),
-          leakProb,
-          meanLeaks,
-          topDeaths,
-          summary: clearProb >= 0.85 ? '防线稳固' : clearProb >= 0.55 ? '存在漏怪风险' : '高危漏怪',
-        },
-      };
+          snapshot: req.snapshot,
+        });
+      });
+    },
+    cancel(id) {
+      const resolve = pending.get(id);
+      if (resolve) {
+        pending.delete(id);
+        resolve({});
+      }
+      worker.postMessage({ cmd: 'cancel', id });
     },
   };
 }
@@ -143,9 +108,9 @@ async function bootstrap(): Promise<void> {
       engine: liveEngine as any,
       routeData,
       solveRoute: (rd, st, target) => solveRoutesForEnemy(rd, st, target) as any,
-      simRunner: createMobileSimRunner(),
+      simRunner: createRealStrongholdSimRunner(),
       debounceMs: 400,
-      simSeeds: 12,
+      simSeeds: 10,
       decodeBase64,
       onUpdate: (snapshot) => {
         window.AndroidBridge?.onEngineUpdate(JSON.stringify(snapshot));

@@ -95,9 +95,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnCycleSimPreset.setOnClickListener {
             prefs.simSeeds = when (prefs.simSeeds) {
-                8 -> 12
-                12 -> 24
-                else -> 8
+                6 -> 10
+                10 -> 20
+                else -> 6
             }
             if (OverlayForegroundService.isRunning) {
                 startService(Intent(this, OverlayForegroundService::class.java).setAction(OverlayForegroundService.ACTION_UPDATE_PREFS))
@@ -228,9 +228,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val presetName = when (prefs.simSeeds) {
-            8 -> "省电 (8 种子)"
-            24 -> "精准 (24 种子)"
-            else -> "均衡 (12 种子)"
+            6 -> "省电 (6 遍实算)"
+            20 -> "精准 (20 遍实算)"
+            else -> "均衡 (10 遍实算)"
         }
         binding.tvSimPreset.text = "推演精度：$presetName"
     }

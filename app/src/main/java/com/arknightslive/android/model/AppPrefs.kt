@@ -8,8 +8,8 @@ class AppPrefs(context: Context) {
         context.getSharedPreferences("arknights_live_prefs", Context.MODE_PRIVATE)
 
     var simSeeds: Int
-        get() = prefs.getInt(KEY_SIM_SEEDS, 12)
-        set(value) = prefs.edit().putInt(KEY_SIM_SEEDS, value.coerceIn(4, 48)).apply()
+        get() = prefs.getInt(KEY_SIM_SEEDS, 10)
+        set(value) = prefs.edit().putInt(KEY_SIM_SEEDS, value.coerceIn(4, 30)).apply()
 
     var openingDurationSec: Int
         get() = prefs.getInt(KEY_OPENING_SEC, 5)
