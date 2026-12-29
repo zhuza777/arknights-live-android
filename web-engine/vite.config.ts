@@ -1,9 +1,26 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const upstreamRoot = '/home/zhuza/.gemini/antigravity/brain/72539c70-1e85-4350-85d1-ab1be8cec9bd/scratch/arknights-live';
+
+function resolveUpstreamRoot(): string {
+  const candidates = [
+    process.env.UPSTREAM_ROOT,
+    path.resolve(__dirname, '../upstream/arknights-live'),
+    '/home/zhuza/.gemini/antigravity/brain/72539c70-1e85-4350-85d1-ab1be8cec9bd/scratch/arknights-live',
+  ].filter(Boolean) as string[];
+
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'src/engine/engine.ts'))) {
+      return dir;
+    }
+  }
+  return candidates[0];
+}
+
+const upstreamRoot = resolveUpstreamRoot();
 
 export default defineConfig({
   root: __dirname,

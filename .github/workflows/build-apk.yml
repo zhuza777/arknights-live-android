@@ -1,0 +1,68 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Android repo
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream arknights-live (v0.4.0)
+        uses: actions/checkout@v4
+        with:
+          repository: c-x-b/arknights-live
+          ref: v0.4.0
+          path: upstream/arknights-live
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build web-engine bundle & run JS tests
+        working-directory: web-engine
+        env:
+          UPSTREAM_ROOT: ${{ github.workspace }}/upstream/arknights-live
+        run: |
+          npm ci
+          node --experimental-transform-types --test test/engine-bridge.test.mjs
+          rm -rf ../app/src/main/assets/engine/assets
+          npm run build
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Run Android unit tests & assemble APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          mkdir -p release-out
+          cp app/build/outputs/apk/debug/app-debug.apk release-out/arknights-live-android-${{ github.ref_name }}.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arknights-live-android-apk
+          path: release-out/*.apk
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-out/*.apk
+          generate_release_notes: true
