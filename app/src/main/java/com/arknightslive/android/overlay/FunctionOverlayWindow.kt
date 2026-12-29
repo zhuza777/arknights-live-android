@@ -1,0 +1,249 @@
+package com.arknightslive.android.overlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.PixelFormat
+import android.os.Build
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.arknightslive.android.R
+import com.arknightslive.android.model.AppPrefs
+import com.arknightslive.android.model.PanelMode
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Translucent floating functional HUD panel with draggable header bar and PC-style `—` minimize button.
+ * Renders strictly what is relevant for the active round phase.
+ */
+class FunctionOverlayWindow(
+    context: Context,
+    private val windowManager: WindowManager,
+    private val prefs: AppPrefs,
+    private val onMinimizeToggle: (Boolean) -> Unit
+) {
+    private val rootView: View = LayoutInflater.from(context).inflate(R.layout.overlay_function_panel, null)
+    private val headerView: View = rootView.findViewById(R.id.panelHeader)
+    private val tvHeaderTitle: TextView = rootView.findViewById(R.id.tvHeaderTitle)
+    private val btnMinimize: TextView = rootView.findViewById(R.id.btnMinimize)
+    private val panelBody: LinearLayout = rootView.findViewById(R.id.panelBody)
+
+    private val sectionOpening: LinearLayout = rootView.findViewById(R.id.sectionOpening)
+    private val tvOpeningCountdown: TextView = rootView.findViewById(R.id.tvOpeningCountdown)
+    private val tvOpeningEnemies: TextView = rootView.findViewById(R.id.tvOpeningEnemies)
+
+    private val sectionNormalPrep: LinearLayout = rootView.findViewById(R.id.sectionNormalPrep)
+    private val tvSimRisk: TextView = rootView.findViewById(R.id.tvSimRisk)
+    private val tvSimDeaths: TextView = rootView.findViewById(R.id.tvSimDeaths)
+    private val tvRoundStacks: TextView = rootView.findViewById(R.id.tvRoundStacks)
+
+    private val sectionBossPrep: LinearLayout = rootView.findViewById(R.id.sectionBossPrep)
+    private val tvBossDamageMain: TextView = rootView.findViewById(R.id.tvBossDamageMain)
+    private val tvBossDamageSub: TextView = rootView.findViewById(R.id.tvBossDamageSub)
+    private val tvBossCapWarn: TextView = rootView.findViewById(R.id.tvBossCapWarn)
+
+    private val sectionBossCombat: LinearLayout = rootView.findViewById(R.id.sectionBossCombat)
+    private val tvBossLiveBar: TextView = rootView.findViewById(R.id.tvBossLiveBar)
+
+    private var attached = false
+    private var collapsed = false
+
+    private val layoutParams = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else
+            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = prefs.panelX
+        y = prefs.panelY
+    }
+
+    init {
+        rootView.alpha = prefs.panelOpacity
+        btnMinimize.setOnClickListener {
+            onMinimizeToggle(!collapsed)
+        }
+        setupHeaderDrag()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupHeaderDrag() {
+        var initX = 0
+        var initY = 0
+        var downX = 0f
+        var downY = 0f
+        headerView.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initX = layoutParams.x
+                    initY = layoutParams.y
+                    downX = event.rawX
+                    downY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    layoutParams.x = (initX + (event.rawX - downX)).roundToInt()
+                    layoutParams.y = (initY + (event.rawY - downY)).roundToInt()
+                    if (attached) windowManager.updateViewLayout(rootView, layoutParams)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    prefs.panelX = layoutParams.x
+                    prefs.panelY = layoutParams.y
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    fun attach() {
+        if (attached) return
+        rootView.visibility = View.GONE
+        windowManager.addView(rootView, layoutParams)
+        attached = true
+    }
+
+    fun detach() {
+        if (!attached) return
+        runCatching { windowManager.removeView(rootView) }
+        attached = false
+    }
+
+    fun setOpacity(alpha: Float) {
+        rootView.alpha = alpha.coerceIn(0.35f, 1.0f)
+    }
+
+    fun render(state: UiRenderState) {
+        if (!attached) return
+        collapsed = state.panelCollapsed
+        if (!state.showPanel || state.snapshot == null) {
+            rootView.visibility = View.GONE
+            return
+        }
+
+        rootView.visibility = View.VISIBLE
+        val snap = state.snapshot
+        tvHeaderTitle.text = snap.statusLabel
+        btnMinimize.text = if (collapsed) "+" else "—"
+        panelBody.visibility = if (collapsed) View.GONE else View.VISIBLE
+        if (collapsed) return
+
+        sectionOpening.visibility = View.GONE
+        sectionNormalPrep.visibility = View.GONE
+        sectionBossPrep.visibility = View.GONE
+        sectionBossCombat.visibility = View.GONE
+
+        when (state.panelMode) {
+            PanelMode.OPENING -> {
+                sectionOpening.visibility = View.VISIBLE
+                tvOpeningCountdown.text = "本局敌情概览 · ${state.openingRemainSec}s 后自动收起"
+                val enemiesText = if (snap.openingEnemies.isNotEmpty()) {
+                    snap.openingEnemies.joinToString("  ·  ") { e ->
+                        if (e.isBoss) "【Boss】${e.name}" else "${e.name}×${e.count}"
+                    }
+                } else if (snap.banPoolNames.isNotEmpty()) {
+                    "Ban 位: " + snap.banPoolNames.joinToString(" / ")
+                } else {
+                    "等待敌情数据…"
+                }
+                tvOpeningEnemies.text = enemiesText
+            }
+            PanelMode.NORMAL_PREP -> {
+                sectionNormalPrep.visibility = View.VISIBLE
+                val sim = snap.simPredict
+                if (sim == null || sim.status == "idle") {
+                    tvSimRisk.text = "等待布阵推演…"
+                    tvSimDeaths.text = "部署干员后自动计算漏怪风险与阵亡率"
+                } else if (sim.status == "running") {
+                    tvSimRisk.text = "正在推演 (${sim.seeds} 组)…"
+                    tvSimDeaths.text = ""
+                } else {
+                    val leakPct = (sim.leakProb * 100.0).roundToInt()
+                    val clearPct = (sim.clearProb * 100.0).roundToInt()
+                    tvSimRisk.text = "漏怪风险 ${leakPct}% · 通关 ${clearPct}%"
+                    tvSimDeaths.text = if (sim.topDeaths.isEmpty()) {
+                        "关键阵亡率：稳定（${sim.summary.ifEmpty { "无高危干员" }}）"
+                    } else {
+                        "阵亡率：" + sim.topDeaths.take(3).joinToString(" / ") {
+                            "${it.name} ${(it.deadRate * 100).roundToInt()}%"
+                        }
+                    }
+                }
+                tvRoundStacks.text = if (snap.roundStacks.isEmpty()) {
+                    "本回合暂无新增叠层"
+                } else {
+                    snap.roundStacks.joinToString("  ") { "${it.name} +${it.delta} (${it.total})" }
+                }
+            }
+            PanelMode.BOSS_PREP -> {
+                sectionBossPrep.visibility = View.VISIBLE
+                val boss = snap.bossPredict
+                if (boss == null || boss.status == "idle") {
+                    tvBossDamageMain.text = "等待 Boss 总伤推演…"
+                    tvBossDamageSub.text = ""
+                    tvBossCapWarn.visibility = View.GONE
+                } else if (boss.status == "running") {
+                    tvBossDamageMain.text = boss.progressText.ifEmpty { "正在推演 Boss 总伤…" }
+                    tvBossDamageSub.text = ""
+                    tvBossCapWarn.visibility = View.GONE
+                } else {
+                    tvBossDamageMain.text = "预计总伤 ${formatDamage(boss.minDamage)} ~ ${formatDamage(boss.maxDamage)}"
+                    val rankPart = boss.rank?.let { " · 预计第 $it 名" } ?: ""
+                    tvBossDamageSub.text = String.format(
+                        Locale.US,
+                        "均值 %s · 血池占比 %.1f%%%s",
+                        formatDamage(boss.meanDamage),
+                        boss.hpSharePct,
+                        rankPart
+                    )
+                    if (boss.capWarn30w > 0 || boss.capWarn27w > 0) {
+                        tvBossCapWarn.visibility = View.VISIBLE
+                        tvBossCapWarn.text = "限伤预警：30w红警×${boss.capWarn30w}  27w黄警×${boss.capWarn27w}"
+                    } else {
+                        tvBossCapWarn.visibility = View.GONE
+                    }
+                }
+            }
+            PanelMode.BOSS_COMBAT -> {
+                sectionBossCombat.visibility = View.VISIBLE
+                val bar = snap.bossDamageBar
+                if (bar != null) {
+                    val rankStr = bar.rank?.let { " · #$it" } ?: ""
+                    tvBossLiveBar.text = String.format(
+                        Locale.US,
+                        "Boss 实时总伤 %s (%.1f%%)%s",
+                        formatDamage(bar.currentDamage),
+                        bar.hpSharePct,
+                        rankStr
+                    )
+                } else {
+                    tvBossLiveBar.text = "Boss 战斗中…"
+                }
+            }
+            PanelMode.HIDDEN -> {
+                rootView.visibility = View.GONE
+            }
+        }
+    }
+
+    companion object {
+        fun formatDamage(dmg: Long): String {
+            return when {
+                dmg >= 10_000L -> String.format(Locale.US, "%.1f万", dmg / 10_000.0)
+                else -> dmg.toString()
+            }
+        }
+    }
+}
