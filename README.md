@@ -7,12 +7,12 @@
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?style=flat-square)](#快速上手)
 [![Clients](https://img.shields.io/badge/clients-官服%20%26%20B服-38BDF8?style=flat-square)](#核心特性)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square)](./LICENSE)
-[![Upstream](https://img.shields.io/badge/upstream-c--x--b%2Farknights--live%20v0.4.0-orange?style=flat-square)](https://github.com/c-x-b/arknights-live)
+[![Upstream](https://img.shields.io/badge/upstream-c--x--b%2Farknights--live%20v0.4.1-orange?style=flat-square)](https://github.com/c-x-b/arknights-live)
 
 </div>
 
 > **安全与非商业同人声明**
-> - 本项目基于 [c-x-b/arknights-live](https://github.com/c-x-b/arknights-live)（v0.4.0）与 [Stronghold-Protocol](https://github.com/sganggs/Stronghold-Protocol) 移植，遵循 **GPL-3.0-or-later** 开源协议，为免费、非商业玩家自制同人工具，与上海鹰角网络科技有限公司（Hypergryph）无关联。
+> - 本项目基于 [c-x-b/arknights-live](https://github.com/c-x-b/arknights-live)（v0.4.1）与 [Stronghold-Protocol](https://github.com/sganggs/Stronghold-Protocol) 移植，遵循 **GPL-3.0-or-later** 开源协议，为免费、非商业玩家自制同人工具，与上海鹰角网络科技有限公司（Hypergryph）无关联。
 > - **纯只读本地旁路**：通过 Android 系统自带本地 `VpnService` 仅按包名接管《明日方舟》（官服 / B 服）流量并原封不动透明转发，**不修改游戏本体、不注入进程、不读/改游戏内存、不安装根证书、不拦截解密 HTTPS、不执行任何自动点击或挂机操作**，所有解析与 30Hz 战斗推演均在设备本地离线完成，不上传任何数据。
 > - 静态游戏数据与角色/敌人名称著作权归上海鹰角网络科技有限公司所有，详见 [ASSETS.md](./ASSETS.md)。
 
@@ -64,7 +64,7 @@
 
 ```bash
 # 1. 准备上游主仓库源码（用于 Vite 打包 src/engine 与 vendor/stronghold-sim）
-git clone --depth 1 --branch v0.4.0 https://github.com/c-x-b/arknights-live.git upstream/arknights-live
+git clone --depth 1 --branch v0.4.1 https://github.com/c-x-b/arknights-live.git upstream/arknights-live
 
 # 2. 构建前端引擎与 30Hz 推演 Worker 包
 cd web-engine

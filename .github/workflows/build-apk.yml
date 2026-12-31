@@ -19,11 +19,11 @@ jobs:
       - name: Checkout Android repo
         uses: actions/checkout@v4
 
-      - name: Checkout upstream arknights-live (v0.4.0)
+      - name: Checkout upstream arknights-live (v0.4.1)
         uses: actions/checkout@v4
         with:
           repository: c-x-b/arknights-live
-          ref: v0.4.0
+          ref: v0.4.1
           path: upstream/arknights-live
 
       - name: Setup Node.js 22
@@ -48,12 +48,13 @@ jobs:
           java-version: 17
 
       - name: Decode Release Keystore
-        if: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' }}
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
-          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/release.jks"
-          echo "SIGNING_STORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/release.jks"
+            echo "SIGNING_STORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Run Android unit tests & assemble Release APK
         env:

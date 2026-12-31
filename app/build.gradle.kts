@@ -11,8 +11,8 @@ android {
         applicationId = "com.arknightslive.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.4.0-android.3"
+        versionCode = 4
+        versionName = "0.4.1-android.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
