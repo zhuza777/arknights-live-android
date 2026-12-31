@@ -54,12 +54,36 @@ data class BossPredictData(
     val progressText: String = ""
 )
 
+data class BossPlayerDps(
+    val seat: Int,
+    val nick: String,
+    val isSelf: Boolean,
+    val damage: Long,
+    val dps: Long,
+    val teamPct: Double,
+    val poolPct: Double
+)
+
+data class BossOperatorDps(
+    val seat: Int,
+    val isSelf: Boolean,
+    val name: String,
+    val damage: Long,
+    val dps: Long,
+    val seatPct: Double,
+    val teamPct: Double
+)
+
 data class BossDamageBarData(
     val round: Int,
     val currentDamage: Long,
     val bossMaxHp: Long,
     val hpSharePct: Double,
-    val rank: Int? = null
+    val rank: Int? = null,
+    val teamTotalDamage: Long = 0L,
+    val dpsSeconds: Double = 0.0,
+    val players: List<BossPlayerDps> = emptyList(),
+    val operators: List<BossOperatorDps> = emptyList()
 )
 
 data class RoundStackItem(
@@ -192,12 +216,52 @@ data class EngineSnapshot(
 
             val barObj = obj.optJSONObject("bossDamageBar")
             val bossDamageBar = barObj?.let { b ->
+                val pArr = b.optJSONArray("players")
+                val players = mutableListOf<BossPlayerDps>()
+                if (pArr != null) {
+                    for (i in 0 until pArr.length()) {
+                        val p = pArr.optJSONObject(i) ?: continue
+                        players.add(
+                            BossPlayerDps(
+                                seat = p.optInt("seat", 0),
+                                nick = p.optString("nick", "${p.optInt("seat", 0)}P"),
+                                isSelf = p.optBoolean("isSelf", false),
+                                damage = p.optLong("damage", 0L),
+                                dps = p.optLong("dps", 0L),
+                                teamPct = p.optDouble("teamPct", 0.0),
+                                poolPct = p.optDouble("poolPct", 0.0)
+                            )
+                        )
+                    }
+                }
+                val opArr = b.optJSONArray("operators")
+                val ops = mutableListOf<BossOperatorDps>()
+                if (opArr != null) {
+                    for (i in 0 until opArr.length()) {
+                        val o = opArr.optJSONObject(i) ?: continue
+                        ops.add(
+                            BossOperatorDps(
+                                seat = o.optInt("seat", 0),
+                                isSelf = o.optBoolean("isSelf", false),
+                                name = o.optString("name", "干员"),
+                                damage = o.optLong("damage", 0L),
+                                dps = o.optLong("dps", 0L),
+                                seatPct = o.optDouble("seatPct", 0.0),
+                                teamPct = o.optDouble("teamPct", 0.0)
+                            )
+                        )
+                    }
+                }
                 BossDamageBarData(
                     round = b.optInt("round", round),
                     currentDamage = b.optLong("currentDamage", 0L),
                     bossMaxHp = b.optLong("bossMaxHp", 0L),
                     hpSharePct = b.optDouble("hpSharePct", 0.0),
-                    rank = if (b.has("rank") && !b.isNull("rank")) b.optInt("rank") else null
+                    rank = if (b.has("rank") && !b.isNull("rank")) b.optInt("rank") else null,
+                    teamTotalDamage = b.optLong("teamTotalDamage", 0L),
+                    dpsSeconds = b.optDouble("dpsSeconds", 0.0),
+                    players = players,
+                    operators = ops
                 )
             }
 

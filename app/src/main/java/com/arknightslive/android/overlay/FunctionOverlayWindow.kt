@@ -51,9 +51,17 @@ class FunctionOverlayWindow(
 
     private val sectionBossCombat: LinearLayout = rootView.findViewById(R.id.sectionBossCombat)
     private val tvBossLiveBar: TextView = rootView.findViewById(R.id.tvBossLiveBar)
+    private val btnBossDetailToggle: TextView = rootView.findViewById(R.id.btnBossDetailToggle)
+    private val bossSeatBarContainer: LinearLayout = rootView.findViewById(R.id.bossSeatBarContainer)
+    private val bossCombatDetails: LinearLayout = rootView.findViewById(R.id.bossCombatDetails)
+    private val tvBossPlayersDps: TextView = rootView.findViewById(R.id.tvBossPlayersDps)
+    private val bossOpsDivider: View = rootView.findViewById(R.id.bossOpsDivider)
+    private val tvBossOpsHeader: TextView = rootView.findViewById(R.id.tvBossOpsHeader)
+    private val tvBossOpsDps: TextView = rootView.findViewById(R.id.tvBossOpsDps)
 
     private var attached = false
     private var collapsed = false
+    private var bossDetailsExpanded = true
 
     private val layoutParams = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -75,6 +83,11 @@ class FunctionOverlayWindow(
         rootView.alpha = prefs.panelOpacity
         btnMinimize.setOnClickListener {
             onMinimizeToggle(!collapsed)
+        }
+        btnBossDetailToggle.setOnClickListener {
+            bossDetailsExpanded = !bossDetailsExpanded
+            btnBossDetailToggle.text = if (bossDetailsExpanded) "精简" else "详情"
+            bossCombatDetails.visibility = if (bossDetailsExpanded) View.VISIBLE else View.GONE
         }
         setupHeaderDrag()
     }
@@ -251,15 +264,78 @@ class FunctionOverlayWindow(
                 val bar = snap.bossDamageBar
                 if (bar != null) {
                     val rankStr = bar.rank?.let { " · #$it" } ?: ""
+                    val secStr = if (bar.dpsSeconds > 0.5) " (${bar.dpsSeconds.roundToInt()}s)" else ""
                     tvBossLiveBar.text = String.format(
                         Locale.US,
-                        "Boss 实时总伤 %s (%.1f%%)%s",
+                        "我方 %s (%.1f%%)%s%s",
                         formatDamage(bar.currentDamage),
                         bar.hpSharePct,
-                        rankStr
+                        rankStr,
+                        secStr
                     )
+
+                    // Proportional team color bar (Amber=Self, Cyan/Emerald/Violet=Teammates)
+                    bossSeatBarContainer.removeAllViews()
+                    val teammateColors = intArrayOf(0xFF38BDF8.toInt(), 0xFF34D399.toInt(), 0xFFA78BFA.toInt())
+                    var mateIdx = 0
+                    for (p in bar.players) {
+                        val weight = p.teamPct.toFloat().coerceAtLeast(0.5f)
+                        val color = if (p.isSelf) 0xFFF59E0B.toInt() else teammateColors[mateIdx++ % teammateColors.size]
+                        val seg = View(rootView.context).apply {
+                            setBackgroundColor(color)
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+                        }
+                        bossSeatBarContainer.addView(seg)
+                    }
+
+                    btnBossDetailToggle.text = if (bossDetailsExpanded) "精简" else "详情"
+                    bossCombatDetails.visibility = if (bossDetailsExpanded) View.VISIBLE else View.GONE
+
+                    if (bar.players.isNotEmpty()) {
+                        tvBossPlayersDps.visibility = View.VISIBLE
+                        tvBossPlayersDps.text = bar.players.mapIndexed { idx, p ->
+                            val tag = if (p.isSelf) "★我(${p.seat}P)" else "${p.seat}P ${p.nick.take(4)}"
+                            val dpsPart = if (p.dps > 0L) " · ${formatDps(p.dps)}" else ""
+                            String.format(
+                                Locale.US,
+                                "#%d %s  %s (%.1f%%%s)",
+                                idx + 1,
+                                tag,
+                                formatDamage(p.damage),
+                                p.teamPct,
+                                dpsPart
+                            )
+                        }.joinToString("\n")
+                    } else {
+                        tvBossPlayersDps.visibility = View.GONE
+                    }
+
+                    if (bar.operators.isNotEmpty()) {
+                        bossOpsDivider.visibility = View.VISIBLE
+                        tvBossOpsHeader.visibility = View.VISIBLE
+                        tvBossOpsDps.visibility = View.VISIBLE
+                        tvBossOpsDps.text = bar.operators.take(5).joinToString("\n") { op ->
+                            val dpsPart = if (op.dps > 0L) " · ${formatDps(op.dps)}" else ""
+                            val seatTag = if (op.isSelf) "" else "[${op.seat}P] "
+                            String.format(
+                                Locale.US,
+                                "%s%s  %s (%.1f%%%s)",
+                                seatTag,
+                                op.name,
+                                formatDamage(op.damage),
+                                op.seatPct,
+                                dpsPart
+                            )
+                        }
+                    } else {
+                        bossOpsDivider.visibility = View.GONE
+                        tvBossOpsHeader.visibility = View.GONE
+                        tvBossOpsDps.visibility = View.GONE
+                    }
                 } else {
                     tvBossLiveBar.text = "Boss 战斗中…"
+                    bossSeatBarContainer.removeAllViews()
+                    bossCombatDetails.visibility = View.GONE
                 }
             }
             PanelMode.HIDDEN -> {
@@ -271,8 +347,17 @@ class FunctionOverlayWindow(
     companion object {
         fun formatDamage(dmg: Long): String {
             return when {
-                dmg >= 10_000L -> String.format(Locale.US, "%.1f万", dmg / 10_000.0)
+                dmg >= 1_000_000L -> String.format(Locale.US, "%.0fW", dmg / 10_000.0)
+                dmg >= 10_000L -> String.format(Locale.US, "%.1fW", dmg / 10_000.0)
                 else -> dmg.toString()
+            }
+        }
+
+        fun formatDps(dps: Long): String {
+            return when {
+                dps >= 10_000L -> String.format(Locale.US, "%.1fW/s", dps / 10_000.0)
+                dps >= 1_000L -> String.format(Locale.US, "%.1fk/s", dps / 1_000.0)
+                else -> "${dps}/s"
             }
         }
     }

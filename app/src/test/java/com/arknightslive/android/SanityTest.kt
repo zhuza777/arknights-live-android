@@ -44,4 +44,37 @@ class SanityTest {
         assertEquals(1350000L, snap.bossPredict?.meanDamage)
         assertEquals(1, snap.bossPredict?.capWarn30w)
     }
+
+    @Test
+    fun snapshotParsesBossCombatPlayerAndOperatorDps() {
+        val raw = """
+            {
+              "phase": "BOSS_COMBAT",
+              "round": 14,
+              "statusLabel": "R14 Boss 作战",
+              "bossDamageBar": {
+                "round": 14,
+                "currentDamage": 1285000,
+                "bossMaxHp": 3000000,
+                "teamTotalDamage": 2500000,
+                "dpsSeconds": 60.0,
+                "hpSharePct": 42.8,
+                "rank": 1,
+                "players": [
+                  { "seat": 1, "nick": "玩家A", "isSelf": true, "damage": 1285000, "dps": 21417, "teamPct": 51.4, "poolPct": 42.8 },
+                  { "seat": 2, "nick": "玩家B", "isSelf": false, "damage": 1215000, "dps": 20250, "teamPct": 48.6, "poolPct": 40.5 }
+                ],
+                "operators": [
+                  { "seat": 1, "isSelf": true, "name": "玛恩纳", "damage": 582000, "dps": 9700, "seatPct": 45.3, "teamPct": 23.3 }
+                ]
+              }
+            }
+        """.trimIndent()
+        val snap = EngineSnapshot.fromJson(raw)
+        assertEquals(OverlayPhase.BOSS_COMBAT, snap.phase)
+        assertEquals(2, snap.bossDamageBar?.players?.size)
+        assertEquals(51.4, snap.bossDamageBar?.players?.get(0)?.teamPct ?: 0.0, 0.01)
+        assertEquals("玛恩纳", snap.bossDamageBar?.operators?.get(0)?.name)
+        assertEquals(9700L, snap.bossDamageBar?.operators?.get(0)?.dps)
+    }
 }

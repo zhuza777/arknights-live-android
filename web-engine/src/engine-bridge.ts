@@ -640,17 +640,82 @@ export class MobileEngineBridge {
     const dmgArr = Array.isArray(state.damage) ? state.damage : [];
     const cur = dmgArr.find((d: any) => d.round === round);
     if (!cur) return null;
-    const mySeat = state.mySeat ?? 1;
-    const me = Array.isArray(cur.players) ? cur.players.find((p: any) => p.seat === mySeat) : null;
-    const currentDamage = Number(me?.damage ?? cur.totalDamage ?? 0);
+
+    const mySeat = Number(state.mySeat ?? 1);
+    const dpsSec = typeof cur.dpsSeconds === 'number' && cur.dpsSeconds > 0.5 ? cur.dpsSeconds : null;
     const bossMaxHp = Number(cur.bossMaxHp ?? cur.maxHp ?? 0);
+
+    const nickBySeat = new Map<number, string>();
+    if (Array.isArray(state.players)) {
+      for (const p of state.players) {
+        if (p?.seat != null && p?.profile?.nick) {
+          nickBySeat.set(Number(p.seat), String(p.profile.nick));
+        }
+      }
+    }
+
+    const rawPlayers = Array.isArray(cur.players) ? cur.players : [];
+    const activePlayers = rawPlayers
+      .filter((p: any) => p && (typeof p.damage === 'number' && p.damage > 0 || p.seat === mySeat))
+      .map((p: any) => ({
+        seat: Number(p.seat || 0),
+        damage: Math.max(0, Math.round(Number(p.damage ?? 0))),
+        isSelf: Number(p.seat) === mySeat,
+        nick: nickBySeat.get(Number(p.seat)) || `${p.seat}P`,
+      }))
+      .sort((a: any, b: any) => b.damage - a.damage || a.seat - b.seat);
+
+    const teamTotalDamage = activePlayers.reduce((sum: number, p: any) => sum + p.damage, 0);
+
+    const players = activePlayers.map((p: any) => ({
+      seat: p.seat,
+      nick: p.nick,
+      isSelf: p.isSelf,
+      damage: p.damage,
+      dps: dpsSec ? Math.round(p.damage / dpsSec) : 0,
+      teamPct: teamTotalDamage > 0 ? Number(((p.damage / teamTotalDamage) * 100).toFixed(1)) : 0,
+      poolPct: bossMaxHp > 0 ? Number(Math.min(100, (p.damage / bossMaxHp) * 100).toFixed(1)) : 0,
+    }));
+
+    const meIdx = players.findIndex((p: any) => p.isSelf);
+    const me = meIdx >= 0 ? players[meIdx] : null;
+    const currentDamage = me?.damage ?? Number(cur.totalDamage ?? 0);
     const hpSharePct = bossMaxHp > 0 ? Math.min(100, (currentDamage / bossMaxHp) * 100) : 0;
+
+    const rawOps = Array.isArray(cur.operators) ? cur.operators : [];
+    const seatTotalMap = new Map<number, number>(players.map((p: any) => [p.seat, p.damage]));
+    const myOps = rawOps.filter((o: any) => Number(o?.seat) === mySeat && Number(o?.damage) > 0);
+    const opPool = myOps.length > 0 ? myOps : rawOps.filter((o: any) => Number(o?.damage) > 0);
+
+    const operators = opPool
+      .slice()
+      .sort((a: any, b: any) => Number(b.damage || 0) - Number(a.damage || 0))
+      .slice(0, 6)
+      .map((o: any) => {
+        const seat = Number(o.seat ?? mySeat);
+        const dmg = Math.max(0, Math.round(Number(o.damage || 0)));
+        const seatTotal = seatTotalMap.get(seat) || currentDamage || teamTotalDamage;
+        return {
+          seat,
+          isSelf: seat === mySeat,
+          name: String(o.name || '干员'),
+          damage: dmg,
+          dps: dpsSec ? Math.round(dmg / dpsSec) : 0,
+          seatPct: seatTotal > 0 ? Number(((dmg / seatTotal) * 100).toFixed(1)) : 0,
+          teamPct: teamTotalDamage > 0 ? Number(((dmg / teamTotalDamage) * 100).toFixed(1)) : 0,
+        };
+      });
+
     return {
       round,
       currentDamage,
       bossMaxHp,
-      hpSharePct,
-      rank: me?.rank ?? null,
+      teamTotalDamage,
+      dpsSeconds: dpsSec ? Number(dpsSec.toFixed(1)) : 0,
+      hpSharePct: Number(hpSharePct.toFixed(1)),
+      rank: meIdx >= 0 ? meIdx + 1 : null,
+      players,
+      operators,
     };
   }
 
